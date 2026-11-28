@@ -34,6 +34,7 @@ const ACTION_ROLES = {
   "configure-permissions": ["director"],
   "toggle-user": ["director"],
   "toggle-product": ["director", "sales_manager"],
+  "edit-stock-minimum": ["warehouse_manager"],
   "new-contract": ["sales_manager", "sales_staff"],
   "add-shipment": ["sales_manager", "sales_staff"],
   "upload-scan": ["accountant", "sales_manager"],
@@ -1049,8 +1050,13 @@ function showCustomer(id) {
 function showProduct(sku) {
   const product = productBySku(sku);
   if (!product) return;
-    showDialog({ drawer: true, title: product.name, subtitle: `${product.sku} · ${product.origin}`, body: `${productCell(sku)}<div class="divider"></div><div class="kv-grid">${[["Nhóm", product.category], ["Nồng độ", product.abv], ["Dung tích", product.volume], ["Đơn vị", product.unit], ["Giá lẻ", money(product.retail)], ["Giá sỉ", money(product.wholesale)], ["Tồn vật lý", product.physical], ["Đang giữ", product.held], ["Hàng lỗi", product.damaged], ["Khả dụng", availableOf(product)]].map(([label, value]) => `<div><div class="kv-label">${escapeHtml(label)}</div><div class="kv-value">${escapeHtml(value)}</div></div>`).join("")}</div><div class="divider"></div>${statusChip(product.status)}<p class="hint mt-12">Nhà cung cấp: ${escapeHtml(supplierName(product.supplier))}</p><button class="btn btn-secondary btn-block" type="button" data-action="product-history" data-sku="${escapeHtml(product.sku)}">${icon("history")} Xem lịch sử giao dịch (thẻ kho)</button>`, footer: ACTION_ROLES["toggle-product"].includes(state.role) ? `<button class="btn btn-secondary" data-action="toggle-product" data-sku="${sku}">${product.status === "product_active" ? "Ngừng kinh doanh" : "Mở lại kinh doanh"}</button>` : "" });
-  if (ACTION_ROLES["edit-product"].includes(state.role)) document.querySelector(".drawer-foot")?.insertAdjacentHTML("beforeend", `<button class="btn btn-primary" data-action="edit-product" data-sku="${sku}">${icon("edit")}Chỉnh sửa</button>`);
+  const skuAttr = escapeHtml(sku);
+  const footer = [
+    actionRoles("toggle-product").includes(state.role) ? `<button class="btn btn-secondary" data-action="toggle-product" data-sku="${skuAttr}">${product.status === "product_active" ? "Ngừng kinh doanh" : "Mở lại kinh doanh"}</button>` : "",
+    actionRoles("edit-product").includes(state.role) ? `<button class="btn btn-primary" data-action="edit-product" data-sku="${skuAttr}">${icon("edit")}Chỉnh sửa</button>` : "",
+    actionRoles("edit-stock-minimum").includes(state.role) ? `<button class="btn btn-primary" data-action="edit-stock-minimum" data-sku="${skuAttr}">${icon("edit")} Thiết lập định mức tồn</button>` : ""
+  ].join("");
+  showDialog({ drawer: true, title: product.name, subtitle: `${product.sku} · ${product.origin}`, body: `${productCell(sku)}<div class="divider"></div><div class="kv-grid">${[["Nhóm", product.category], ["Nồng độ", product.abv], ["Dung tích", product.volume], ["Đơn vị", product.unit], ["Giá lẻ", money(product.retail)], ["Giá sỉ", money(product.wholesale)], ["Tồn vật lý", product.physical], ["Đang giữ", product.held], ["Hàng lỗi", product.damaged], ["Khả dụng", availableOf(product)], ["Định mức tồn tối thiểu", product.min]].map(([label, value]) => `<div><div class="kv-label">${escapeHtml(label)}</div><div class="kv-value">${escapeHtml(value)}</div></div>`).join("")}</div><div class="divider"></div>${statusChip(product.status)}<p class="hint mt-12">Nhà cung cấp: ${escapeHtml(supplierName(product.supplier))}</p><button class="btn btn-secondary btn-block" type="button" data-action="product-history" data-sku="${skuAttr}">${icon("history")} Xem lịch sử giao dịch (thẻ kho)</button>`, footer });
 }
 
 function showUserForm() {
@@ -1251,6 +1257,7 @@ function dispatchAction(action, data = {}) {
     case "complete-stocktake": return completeStocktake(data.code);
     case "open-customer": return showCustomer(data.id);
     case "open-product": return showProduct(data.sku);
+    case "edit-stock-minimum": return showStockMinimumForm(data.sku);
     case "product-history": {
       if (!routeAllowed("movements")) return toast("Tra cứu lịch sử giao dịch thuộc quyền xem thẻ kho.", "warning");
       state.ui.movementSearch = data.sku;

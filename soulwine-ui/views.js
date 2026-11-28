@@ -14,6 +14,7 @@ function stockChip(product) {
   const available = availableOf(product);
   if (available <= 0) return statusChip("out");
   if (available < product.min) return statusChip("low");
+  if (stockAtMinimum(product)) return statusChip("low", "Chạm định mức");
   return `<span class="chip success"><span class="dot"></span>Đủ hàng</span>`;
 }
 
@@ -36,7 +37,7 @@ function availabilityTableHtml(list) {
       `<span class="num strong" style="color:${availableOf(product) < product.min ? "var(--danger)" : "var(--ink-900)"}">${num(availableOf(product))}</span>`,
       `<span class="num muted">${num(product.min)}</span>`,
       stockChip(product),
-      `<button class="btn btn-secondary btn-sm" data-action="open-reserve" data-sku="${escapeHtml(product.sku)}" ${product.status !== "product_active" ? "disabled" : ""}>${icon("lock")} Giữ hàng</button>`
+      `<div class="row-actions">${actionRoles("edit-stock-minimum").includes(state.role) ? `<button class="btn btn-secondary btn-sm" data-action="edit-stock-minimum" data-sku="${escapeHtml(product.sku)}">${icon("edit")} Thiết lập định mức tồn</button>` : ""}<button class="btn btn-secondary btn-sm" data-action="open-reserve" data-sku="${escapeHtml(product.sku)}" ${product.status !== "product_active" ? "disabled" : ""}>${icon("lock")} Giữ hàng</button></div>`
     ]
   })), { minWidth: 1080 });
 }
@@ -53,7 +54,7 @@ function viewAvailability() {
   const list = filteredAvailability();
   const totalAvailable = state.products.reduce((sum, product) => sum + availableOf(product), 0);
   const totalHeld = state.products.reduce((sum, product) => sum + product.held, 0);
-  const low = state.products.filter((product) => product.status === "product_active" && availableOf(product) < product.min).length;
+  const low = state.products.filter(stockAtMinimum).length;
   const reservations = state.reservations.filter((reservation) => reservation.status === "holding");
   return `${pageHead({
     title: "Tồn kho khả dụng",
@@ -66,7 +67,7 @@ function viewAvailability() {
   <div class="stat-grid mb-16">
     <div class="stat-card"><div class="stat-label">Tồn khả dụng</div><div class="stat-value">${num(totalAvailable)}</div><div class="stat-note">đơn vị có thể bán</div></div>
     <div class="stat-card"><div class="stat-label">Đang giữ</div><div class="stat-value">${num(totalHeld)}</div><div class="stat-note">${reservations.length} bản ghi giữ hàng</div></div>
-    <div class="stat-card"><div class="stat-label">SKU dưới định mức</div><div class="stat-value" style="color:${low ? "var(--danger)" : "var(--success)"}">${low}</div><div class="stat-note">cần xem xét bổ sung</div></div>
+     <div class="stat-card"><div class="stat-label">SKU chạm hoặc dưới định mức</div><div class="stat-value" style="color:${low ? "var(--danger)" : "var(--success)"}">${low}</div><div class="stat-note">cần xem xét bổ sung</div></div>
     <div class="stat-card"><div class="stat-label">Kỳ kiểm kê</div><div class="stat-value" style="color:${stockLock() ? "var(--warning)" : "var(--success)"}">${stockLock() ? "Đang khóa" : "Mở"}</div><div class="stat-note">${stockLock() ? stockLock().code : "Không có khóa giao dịch"}</div></div>
   </div>
   <div class="card">
@@ -274,7 +275,38 @@ function approvalDetailHtml(approval) {
   </div>`;
 }
 
+function warehouseApprovalTasks() {
+  const tasks = [];
+  const add = (kind, code, step, route, param, action = "") => tasks.push({ kind, code, step, route, param, action });
+  if (actionRoles("issue-order").includes("warehouse_manager")) state.orders.filter((order) => order.status !== "cancelled" && order.issueRequest?.status === "pending").forEach((order) => add("Xuất kho", order.code, "Chờ xác nhận xuất kho", "orders", order.code));
+  if (actionRoles("confirm-receipt").includes("warehouse_manager") || actionRoles("return-receipt").includes("warehouse_manager")) state.receipts.filter((receipt) => receipt.status === "receiving").forEach((receipt) => add("Tiếp nhận hàng", receipt.code, receiptCountsComplete(receipt) ? "Chờ đối chiếu và xử lý kết quả" : "Đang kiểm đếm", "receipts", receipt.code));
+  if (actionRoles("complete-stocktake").includes("warehouse_manager")) state.stocktakes.filter(isStocktakeLocked).forEach((period) => add("Kiểm kê", period.code, period.status === "counting" ? "Đang kiểm đếm" : "Chờ đối chiếu hoặc hoàn tất kỳ", "stocktakes", period.code));
+  if (actionRoles("return-inspection").includes("warehouse_manager")) state.returns.filter((item) => item.status === "return_received" && !returnIsPosted(item)).forEach((item) => add("Đổi trả", item.code, "Chờ kiểm tra và nhập hàng hoàn", "returns", "", "open-return"));
+  if (actionRoles("create-po").includes("warehouse_manager")) {
+    const ordered = new Set(state.purchaseOrders.map((order) => order.request));
+    state.purchaseRequests.filter((request) => !ordered.has(request.code) && purchaseRequestEligible(request)).forEach((request) => add("Mua hàng", request.code, "Chờ lập đơn đặt hàng", "purchase-requests", "", "open-request"));
+  }
+  return tasks;
+}
+
+function viewWarehouseApprovals() {
+  const tasks = warehouseApprovalTasks();
+  const kinds = ["Xuất kho", "Tiếp nhận hàng", "Kiểm kê", "Đổi trả", "Mua hàng"];
+  const filter = state.ui.warehouseApprovalFilter || "all";
+  const list = tasks.filter((task) => filter === "all" || task.kind === filter);
+  const tabs = [{ value: "all", label: "Tất cả", count: tasks.length }, ...kinds.map((kind) => ({ value: kind, label: kind, count: tasks.filter((task) => task.kind === kind).length }))];
+  return `${pageHead({ title: "Trung tâm phê duyệt", subtitle: "Hồ sơ đang chờ Thủ kho xử lý." })}
+  <div class="card">
+    <div class="table-toolbar"><div class="toolbar-left">${filterTabs("warehouseApprovalFilter", tabs, filter)}</div><div class="toolbar-right"><span class="muted small">${num(list.length)} hồ sơ đang chờ</span></div></div>
+    ${dataTable([{ label: "Hồ sơ" }, { label: "Nghiệp vụ" }, { label: "Bước đang chờ" }, { label: "Vai trò xử lý" }, { label: "" }], list.map((task) => ({ cells: [
+      `<span class="strong">${escapeHtml(task.code)}</span>`, escapeHtml(task.kind), escapeHtml(task.step), "Thủ kho",
+      task.action ? `<button class="btn btn-secondary btn-sm" data-action="${task.action}" data-code="${escapeHtml(task.code)}">Mở hồ sơ</button>` : `<a class="btn btn-secondary btn-sm" href="${hrefFor(task.route, task.param)}">Mở hồ sơ</a>`
+    ] })), { minWidth: 720, empty: emptyState("check-circle", "Không có công việc kho đang chờ", "Các hồ sơ cần Thủ kho xử lý sẽ xuất hiện tại đây.") })}
+  </div>`;
+}
+
 function viewApprovals() {
+  if (state.role === "warehouse_manager") return viewWarehouseApprovals();
   const list = visibleApprovals();
   const selected = list.find((approval) => approval.id === state.ui.selectedApproval) || list[0];
   const pending = state.approvals.filter((approval) => approval.status === "pending").length;

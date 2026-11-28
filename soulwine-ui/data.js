@@ -18,7 +18,7 @@ const NAV_GROUPS = [
   { label: "Kinh doanh", items: [
     { route: "orders", label: "Đơn hàng", icon: "cart", roles: ALL_ROLES.filter((role) => role !== "warehouse_staff"), match: ["orders"] },
     { route: "quotes", label: "Báo giá", icon: "file", roles: ["director", "accountant", "sales_manager", "sales_staff"], match: ["quotes"] },
-    { route: "approvals", label: "Phê duyệt", icon: "check-circle", roles: ["director", "accountant", "sales_manager"], match: ["approvals"], badge: "approvals" },
+    { route: "approvals", label: "Phê duyệt", icon: "check-circle", roles: ["director", "accountant", "sales_manager", "warehouse_manager"], match: ["approvals"], badge: "approvals" },
     { route: "contracts", label: "Hợp đồng", icon: "file-check", roles: ["director", "accountant", "sales_manager", "sales_staff"], match: ["contracts"] },
     { route: "payments", label: "Thanh toán & công nợ", icon: "card", roles: ["director", "accountant", "sales_manager", "sales_staff"], match: ["payments"] },
     { route: "documents", label: "Chứng từ", icon: "file", roles: ["director", "accountant", "sales_manager"], match: ["documents"] }
@@ -215,6 +215,7 @@ function currentUser() {
 function isRoleAllowed(roles) { return roles.includes(state.role); }
 function statusChip(key, labelOverride) { const meta = STATUS_META[key] || { label: key, tone: "neutral" }; return `<span class="chip ${meta.tone}"><span class="dot"></span>${escapeHtml(labelOverride || meta.label)}</span>`; }
 function productName(sku) { return productBySku(sku)?.name || sku; }
+function stockAtMinimum(product) { return product.status === "product_active" && Number.isSafeInteger(product.min) && product.min >= 0 && availableOf(product) <= product.min; }
 function customerName(id) { return customerById(id)?.name || id; }
 function stockTone(product) { return availableOf(product) <= 0 ? "out" : availableOf(product) < product.min ? "low" : "ok"; }
 function nowStamp() { return new Date().toLocaleString("en-GB", { timeZone: "Asia/Ho_Chi_Minh", hour12: false }).replace(",", "").slice(0, 16); }

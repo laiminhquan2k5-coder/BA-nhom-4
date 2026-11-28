@@ -81,6 +81,21 @@ function showProductForm(sku) {
   });
 }
 
+function showStockMinimumForm(sku) {
+  const product = productBySku(sku);
+  if (!product || !guardAction("edit-stock-minimum")) return;
+  showForm("Thiết lập định mức tồn", `<p class="hint mb-16">${escapeHtml(product.sku)} · ${escapeHtml(product.name)} · Tồn khả dụng: ${num(availableOf(product))}</p>${inputField("min", "Định mức tồn tối thiểu", "number", product.min, "required min=0 step=1")}`, (data) => {
+    if (!guardAction("edit-stock-minimum") || productBySku(sku) !== product) return formError("Sản phẩm hoặc quyền thao tác đã thay đổi.");
+    const raw = String(data.get("min") ?? "").trim(), minimum = Number(raw);
+    if (!raw || !Number.isSafeInteger(minimum) || minimum < 0) return formError("Định mức tồn phải là số nguyên không âm.");
+    if (minimum !== product.min) {
+      addAudit("Cập nhật định mức tồn", sku, `${product.min} → ${minimum}`);
+      product.min = minimum;
+    }
+    closeDialog(); render(true); toast("Đã lưu định mức tồn tối thiểu.");
+  });
+}
+
 function showOpeningStock() {
   const products = state.products.filter((product) => !state.movements.some((move) => move.sku === product.sku) && product.physical === 0);
   if (!products.length) return toast("Không có sản phẩm chưa phát sinh biến động. Dùng phiếu tiếp nhận để nhập thêm.", "info");

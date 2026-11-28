@@ -362,7 +362,7 @@ function recalculateNotifications() {
     const receipt = purchaseCostReceipt(order);
     if (receipt && !receipt.costAdjustment) add(`purchase-cost:${receipt.code}`, `${order.code} chờ đối chiếu chi phí mua`, `Phiếu ${receipt.code} có chênh lệch thực nhận hoặc hàng hư hỏng.`, `receipts/${encodeURIComponent(receipt.code)}`, ["accountant"]);
   });
-  if (preferences.stock) state.products.filter((product) => product.status === "product_active" && availableOf(product) < product.min).forEach((product) => add(`stock:${product.sku}`, `${product.sku} dưới định mức tồn`, `Khả dụng ${availableOf(product)} / định mức ${product.min}`, "availability"));
+  if (preferences.stock) state.products.filter(stockAtMinimum).forEach((product) => add(`stock:${product.sku}`, `${product.sku} ${availableOf(product) === product.min ? "chạm" : "dưới"} định mức tồn`, `Khả dụng ${availableOf(product)} / định mức ${product.min}`, "availability"));
   if (preferences.shipment) state.contracts.forEach((contract) => contract.shipments.filter((shipment) => shipment.status !== "delivered").forEach((shipment, index) => {
     const days = Math.ceil((new Date(`${isoDate(shipment.date)}T00:00:00+07:00`) - new Date()) / 86400000);
     if (days <= state.settings.rules.shipmentReminderDays) add(`shipment:${contract.code}:${index}`, `${shipment.id} · ${contract.code} ${days < 0 ? "trễ hạn" : "sắp đến hạn"}`, shipment.date, `contracts/${encodeURIComponent(contract.code)}`);

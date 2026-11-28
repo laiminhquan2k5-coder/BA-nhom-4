@@ -58,7 +58,7 @@ function renderShell() {
       const active = item.match.includes(state.route);
       let badge = "";
       if (item.badge === "approvals") {
-        const count = pendingApprovalsForRole(state.role).length;
+        const count = state.role === "warehouse_manager" ? warehouseApprovalTasks().length : pendingApprovalsForRole(state.role).length;
         if (count) badge = `<span class="nav-badge">${count}</span>`;
       }
       if (item.badge === "stocktake" && stockLock()) badge = '<span class="nav-badge lock">Khóa</span>';
