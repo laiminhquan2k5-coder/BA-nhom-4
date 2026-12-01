@@ -67,7 +67,7 @@ async function fixture(t, deliver = async () => {}) {
   return { store, api, login, full, seed, sent, allowResend };
 }
 
-test("bearer tokens are hashed at rest and raw tokens survive role/password responses", async (t) => {
+test("bearer tokens are hashed at rest and normal sessions cannot directly change passwords", async (t) => {
   const f = await fixture(t);
   const token = await f.full("director");
   assert.equal(f.store.find("sessions", token), null);
@@ -78,9 +78,9 @@ test("bearer tokens are hashed at rest and raw tokens survive role/password resp
   assert.ok(!JSON.stringify(f.store.journal).includes(token));
   const second = await f.login("director");
   const changed = await f.api("POST", "/api/auth/change-password", token, { currentPassword: "Changed-U-001@2026", newPassword: "SecondChange123" });
-  assert.equal(changed.status, 200);
-  assert.equal(changed.data.token, token);
-  assert.equal((await f.api("GET", "/api/stock", second.token)).status, 401);
+  assert.equal(changed.status, 403);
+  assert.equal(changed.data.code, "password_reset_required");
+  assert.equal((await f.api("GET", "/api/stock", second.token)).status, 200);
   assert.equal((await f.api("POST", "/api/auth/logout", token)).status, 200);
   assert.equal((await f.api("GET", "/api/stock", token)).status, 401);
 });

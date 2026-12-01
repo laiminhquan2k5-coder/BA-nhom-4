@@ -44,7 +44,11 @@ function parseRoute() {
 }
 
 function routeAllowed(route) {
-  return NAV_GROUPS.some((group) => group.items.some((item) => item.route === route && item.roles.includes(state.role)));
+  const screen = NAV_GROUPS.flatMap((group) => group.items).find((item) => item.route === route);
+  if (!screen) return false;
+  if (screen.roles.includes(state.role)) return true;
+  const scopes = { quotes: ["new-quote"], orders: ["new-order", "request-issue", "issue-order", "open-payment", "open-reserve"], payments: ["open-payment"], reservations: ["open-reserve"], issues: ["issue-order"], receipts: ["confirm-receipt"], "purchase-requests": ["new-purchase-request"], stocktakes: ["complete-stocktake"] };
+  return (scopes[route] || []).some((action) => state.settings.actionRoles?.[action]?.includes(state.role) && actionRoles(action).includes(state.role));
 }
 
 function renderShell() {
@@ -52,7 +56,7 @@ function renderShell() {
   document.getElementById("shell").classList.toggle("sidebar-open", state.sidebarOpen);
   document.getElementById("menu-btn").setAttribute("aria-expanded", String(innerWidth <= 980 ? state.sidebarOpen : !state.collapsed));
   document.getElementById("nav").innerHTML = NAV_GROUPS.map((group) => {
-    const items = group.items.filter((item) => item.roles.includes(state.role));
+    const items = group.items.filter((item) => routeAllowed(item.route));
     if (!items.length) return "";
     return `<div class="nav-group"><div class="nav-label"><span>${escapeHtml(group.label)}</span></div>${items.map((item) => {
       const active = item.match.includes(state.route);
@@ -135,9 +139,9 @@ function render(preserveScroll = false) {
   if (route === "quotes" && param) lockQuoteEditor();
   if (route === "stocktakes" && param) {
     const record = stocktakeByCode(param);
-    viewElement.querySelectorAll("[data-st-field]").forEach((input) => input.disabled = !["warehouse_manager", "warehouse_staff"].includes(state.role) || record?.status !== "counting");
+    viewElement.querySelectorAll("[data-st-field]").forEach((input) => input.disabled = ![...actionRoles("complete-stocktake"), "warehouse_staff"].includes(state.role) || record?.status !== "counting");
   }
-  if (route === "receipts" && param) viewElement.querySelectorAll("[data-rc-field]").forEach((input) => input.disabled = !["warehouse_manager", "warehouse_staff"].includes(state.role) || receiptByCode(param)?.status !== "receiving");
+  if (route === "receipts" && param) viewElement.querySelectorAll("[data-rc-field]").forEach((input) => input.disabled = !actionRoles("save-receipt").includes(state.role) || receiptByCode(param)?.status !== "receiving");
   enhanceAccessibility(viewElement);
   decorateTables(viewElement);
   lastRenderedHash = location.hash || "#/dashboard";
@@ -201,7 +205,7 @@ function closePopover(restoreFocus = false) {
 
 function showRoles() {
   const user = state.users.find((item) => item.id === state.activeUserId);
-  openPopover("roles", document.getElementById("role-btn"), `<div class="profile-menu-head"><strong>${escapeHtml(currentUser().name)}</strong><small>${escapeHtml(user?.email || currentUser().dept)}</small></div><div class="menu-label">Vai trò được phân công</div>${(user?.roleIds || [state.role]).map((key) => `<button class="menu-item ${key === state.role ? "active" : ""}" data-role="${key}">${icon("user")}<span>${ROLES[key].label}</span>${key === state.role ? '<span class="menu-check">Đang dùng</span>' : ""}</button>`).join("")}<div class="menu-divider"></div><button class="menu-item" data-action="change-password">${icon("shield")}Đổi mật khẩu</button><button class="menu-item" data-action="open-help">${icon("help")}Trợ giúp sử dụng</button><button class="menu-item" data-action="logout">${icon("logout")}Đăng xuất</button>`, "wide");
+  openPopover("roles", document.getElementById("role-btn"), `<div class="profile-menu-head"><strong>${escapeHtml(currentUser().name)}</strong><small>${escapeHtml(user?.email || currentUser().dept)}</small></div><div class="menu-label">Vai trò được phân công</div>${(user?.roleIds || [state.role]).map((key) => `<button class="menu-item ${key === state.role ? "active" : ""}" data-role="${key}">${icon("user")}<span>${ROLES[key].label}</span>${key === state.role ? '<span class="menu-check">Đang dùng</span>' : ""}</button>`).join("")}<div class="menu-divider"></div><button class="menu-item" data-action="open-help">${icon("help")}Trợ giúp sử dụng</button><button class="menu-item" data-action="logout">${icon("logout")}Đăng xuất</button>`, "wide");
 }
 
 function showQuickCreate() {
@@ -210,7 +214,7 @@ function showQuickCreate() {
     ["new-order", "cart", "Tạo đơn bán lẻ"],
     ["new-customer", "users", "Thêm khách hàng"],
     ["open-payment", "card", "Ghi nhận thanh toán"]
-  ].filter(([action]) => !ACTION_ROLES[action] || ACTION_ROLES[action].includes(state.role));
+  ].filter(([action]) => !actionRoles(action) || actionRoles(action).includes(state.role));
   openPopover("quick", document.getElementById("quick-btn"), `<div class="menu-label">Tạo mới nhanh</div>${items.map(([action, glyph, label]) => `<button class="menu-item" data-action="${action}">${icon(glyph)}${label}</button>`).join("") || '<div class="menu-label">Không có thao tác tạo cho vai trò này</div>'}`);
 }
 
@@ -310,7 +314,7 @@ function closeSearch() {
 
 function renderSearch(query) {
   const index = [];
-  NAV_GROUPS.forEach((group) => group.items.filter((item) => item.roles.includes(state.role)).forEach((item) => index.push({ title: item.label, subtitle: group.label, route: item.route, glyph: item.icon })));
+  NAV_GROUPS.forEach((group) => group.items.filter((item) => routeAllowed(item.route)).forEach((item) => index.push({ title: item.label, subtitle: group.label, route: item.route, glyph: item.icon })));
   state.orders.forEach((item) => index.push({ title: item.code, subtitle: customerName(item.customerId), route: `orders/${encodeURIComponent(item.code)}`, glyph: "cart" }));
   state.quotes.forEach((item) => index.push({ title: item.code, subtitle: customerName(item.customerId), route: `quotes/${encodeURIComponent(item.code)}`, glyph: "file" }));
   state.contracts.forEach((item) => index.push({ title: item.code, subtitle: customerName(item.customerId), route: `contracts/${encodeURIComponent(item.code)}`, glyph: "file-check" }));
@@ -338,6 +342,7 @@ function refreshList(kind) {
     contracts: () => contractTableHtml(filteredContracts()),
     customers: () => customersTableHtml(filteredCustomers()),
     products: () => productsTableHtml(filteredProducts()),
+    users: () => accountsTableHtml(filteredUsers()),
     availability: () => availabilityTableHtml(filteredAvailability()),
     audit: () => auditTableHtml(filteredAudit()),
     movements: () => movementsTableHtml(filteredMovements()),
@@ -595,8 +600,9 @@ function exportData(action) {
   }
   if (action === "export-report" && state.ui.reportTab === "sales") data = ["Bán hàng", ["Đơn hàng", "Ngày", "Khách hàng", "Kênh", "Giá trị hoàn tất"], salesAnalytics().orders.map((order) => [order.code, order.created, customerName(order.customerId), order.channel, order.total])];
   if (action === "export-roles") {
-    const table = document.querySelector("table.matrix");
-    if (table) data = ["Vai trò và quyền hạn", [...table.querySelectorAll("thead th")].map((cell) => cell.textContent.trim()), [...table.querySelectorAll("tbody tr")].map((row) => [...row.cells].map((cell) => cell.textContent.trim()))];
+    if (!state.loggedIn || state.role !== "director") return;
+    const roles = Object.keys(ROLES);
+    data = ["Vai trò và quyền hạn", ["Quyền thao tác", ...roles.map((role) => ROLES[role].label)], [...CONFIGURABLE_ACTIONS, ["Quản lý nhân sự", "new-user"], ["Cấu hình phân quyền", "configure-permissions"]].map(([label, action]) => [label, ...roles.map((role) => actionRoles(action).includes(role) ? "Có" : "Không")])];
   }
   if (action === "export-report" && state.ui.reportTab === "management") data = ["Chất lượng vận hành", ["Chỉ tiêu", "Tên", "Kết quả", "Số bản ghi đo lường", "Mục tiêu"], operationalMetrics().map((metric) => [metric.code, metric.label, metric.value ?? "Chưa đủ dữ liệu", metric.count, metric.target])];
   if (!data) return;
@@ -672,6 +678,13 @@ function printRecord(kind, code) {
     title = kind === "issue" ? "PHIẾU XUẤT KHO" : "XÁC NHẬN ĐƠN HÀNG";
     meta = `<p>Số: ${text(code)} · Khách hàng: ${text(customerName(record.customerId))}</p>`;
     rows = record.lines.map((line) => [productName(line.sku), productBySku(line.sku).unit, line.qty]);
+    if (kind === "order") {
+      columns = ["Sản phẩm", "ĐVT", "SL", "Đơn giá", "Chiết khấu dòng", "Thành tiền"];
+      rows = record.lines.map((line) => {
+        const amounts = quoteLineTotals(line);
+        return [productName(line.sku), productBySku(line.sku).unit, line.qty, money(amounts.price), quoteDiscountLabel(quoteLineDiscount(line)), money(amounts.total)];
+      });
+    }
     if (record.total) total = `<p class="total">Giá trị: ${money(record.total)}</p>`;
   }
   const popup = window.open("", "_blank");
@@ -771,7 +784,7 @@ document.addEventListener("input", (event) => {
     return;
   }
   if (target.dataset.listSearch) {
-    const keys = { orders: "orderSearch", quotes: "quoteSearch", contracts: "contractSearch", customers: "customerSearch", products: "productSearch", availability: "availabilitySearch", audit: "auditSearch", movements: "movementSearch", documents: "docSearch" };
+    const keys = { orders: "orderSearch", quotes: "quoteSearch", contracts: "contractSearch", customers: "customerSearch", products: "productSearch", users: "userSearch", availability: "availabilitySearch", audit: "auditSearch", movements: "movementSearch", documents: "docSearch" };
     state.ui[keys[target.dataset.listSearch]] = target.value;
     return refreshList(target.dataset.listSearch);
   }
@@ -786,6 +799,10 @@ document.addEventListener("input", (event) => {
 document.addEventListener("change", (event) => {
   const target = event.target;
   if (!state.loggedIn) return;
+  if (target.dataset.productFilter) {
+    state.ui[target.dataset.productFilter] = target.value;
+    return refreshList("products");
+  }
   if (["from", "to", "actor", "type", "result"].includes(target.dataset.auditFilter)) {
     state.ui.auditFilter = { ...state.ui.auditFilter, [target.dataset.auditFilter]: target.value };
     render(true);
@@ -815,6 +832,7 @@ document.addEventListener("change", (event) => {
 
 document.addEventListener("submit", async (event) => {
   const form = event.target;
+  if (form.id === "permission-matrix-form") { event.preventDefault(); return savePermissionMatrix(new FormData(form)); }
   if (form.id === "inventory-report-filters") {
     event.preventDefault();
     if (!canViewInventoryReport()) return;

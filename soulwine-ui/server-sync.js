@@ -136,19 +136,6 @@ async function serverSyncFinishLogin(email, apiPassword, newPassword, role) {
   } finally { serverSync.busy = false; renderStorageStatus(); }
 }
 
-async function serverSyncChangePasswordRemote(currentPassword, newPassword) {
-  if (!serverSync.token) return;
-  const result = await syncFetch("/api/auth/change-password", { method: "POST", token: serverSync.token, body: JSON.stringify({ currentPassword, newPassword, confirm: newPassword }) });
-  if (result.ok) {
-    serverSync.token = result.data.token;
-    try { sessionStorage.setItem(SYNC_TOKEN_KEY, result.data.token); } catch {}
-    return;
-  }
-  serverSync.state = result.status === 401 || result.status === 400 ? "authFailed" : "unreachable";
-  serverSync.lastError = "Máy chủ chưa cập nhật được mật khẩu này.";
-  renderStorageStatus();
-}
-
 async function serverSyncLogout() {
   const token = serverSync.token;
   serverSyncClearToken();

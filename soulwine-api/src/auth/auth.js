@@ -148,6 +148,7 @@ export function selectRole(store, ctx, body) {
 
 export function changePassword(store, ctx, body) {
   const session = requireSession(ctx);
+  if (session.scope !== "password-change") forbidden("password_reset_required", "Dùng chức năng Quên mật khẩu để đặt lại mật khẩu.");
   const current = String(body.currentPassword || "");
   const next = String(body.newPassword || "");
   const confirm = String(body.confirm || next);
@@ -156,6 +157,7 @@ export function changePassword(store, ctx, body) {
   if (next !== confirm) badRequest("mismatch", "Mật khẩu nhập lại chưa khớp.");
   store.transact({ actor: ctx.actor, action: "auth.change_password", requestId: ctx.requestId, method: ctx.method, route: "auth/change-password", ip: ctx.ip, userAgent: ctx.userAgent }, (tx) => {
     const credential = tx.find("credentials", session.userId);
+    if (!credential.mustChange) forbidden("password_reset_required", "Dùng chức năng Quên mật khẩu để đặt lại mật khẩu.");
     if (!verifyPassword(current, credential.salt, credential.hash)) {
       tx.note(`${ctx.user.name} đổi mật khẩu thất bại: mật khẩu hiện tại chưa đúng.`);
       badRequest("wrong_current", "Mật khẩu hiện tại chưa đúng.");

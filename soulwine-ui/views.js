@@ -441,7 +441,7 @@ function viewReceiptDetail(code) {
       <button class="btn btn-secondary" data-action="print-receipt" data-code="${escapeHtml(receipt.code)}">${icon("printer")} In phiếu</button>
       ${editable ? `<button class="btn btn-secondary" data-action="save-receipt" data-code="${escapeHtml(receipt.code)}">${icon("check")} Lưu kiểm đếm</button>` : ""}
       ${editable ? `<button class="btn btn-danger ${over ? "" : "hidden"}" data-action="return-receipt" data-code="${escapeHtml(receipt.code)}">${icon("x")} Trả lô &amp; giao lại</button><button class="btn btn-primary ${over ? "hidden" : ""}" data-action="confirm-receipt" data-code="${escapeHtml(receipt.code)}" ${lock || !receiptCountsComplete(receipt) || (!receipt.source && receiptThreshold(receipt) === null) ? "disabled" : ""}>${icon("package")} Xác nhận nhập kho</button>` : ""}
-      ${order && canStartPoReceipt(order, receipt) && ACTION_ROLES["redeliver-po"].includes(state.role) ? `<button class="btn btn-primary" data-action="redeliver-po" data-code="${escapeHtml(order.code)}" data-previous="${escapeHtml(receipt.code)}">Tiếp nhận lô giao lại</button>` : ""}`
+      ${order && canStartPoReceipt(order, receipt) && actionRoles("redeliver-po").includes(state.role) ? `<button class="btn btn-primary" data-action="redeliver-po" data-code="${escapeHtml(order.code)}" data-previous="${escapeHtml(receipt.code)}">Tiếp nhận lô giao lại</button>` : ""}`
   })}
   <div class="card mb-16"><div class="card-body">
     <div class="flex items-center justify-between gap-12 flex-wrap mb-16">
@@ -476,7 +476,7 @@ function viewReceiptDetail(code) {
          actions: editable || !receipt.po ? `<button class="btn btn-secondary btn-sm" data-action="upload-evidence" data-code="${escapeHtml(receipt.code)}">${icon("upload")} Tải lên</button>` : "",
         body: `<div class="flex flex-wrap gap-8">${receipt.evidence.map((file) => attachmentChip(file, receipt.code)).join("") || '<p class="hint">Chưa có chứng từ đính kèm.</p>'}</div><div class="hint mt-8">PDF/JPG/PNG tối đa 2 MB mỗi tệp. Tệp gốc được lưu trên trình duyệt hiện tại.</div>`
       })}
-      ${!receipt.source ? card({ title: "Loại và nguyên nhân sai lệch", iconName: "clipboard", body: `<div class="field"><label for="receipt-variance-note">Loại và nguyên nhân sai lệch</label><textarea class="textarea" id="receipt-variance-note" maxlength="1000" data-rc-field="varianceNote" data-code="${escapeHtml(receipt.code)}" ${editable && ["warehouse_manager", "warehouse_staff"].includes(state.role) ? "" : "disabled"}>${escapeHtml(receipt.varianceNote || "")}</textarea><p class="hint">Bắt buộc khi có chênh lệch thực nhận so với đặt hàng hoặc có hàng hư hỏng, kể cả trong ngưỡng cho phép và khi trả lô.</p></div>` }) : ""}
+      ${!receipt.source ? card({ title: "Loại và nguyên nhân sai lệch", iconName: "clipboard", body: `<div class="field"><label for="receipt-variance-note">Loại và nguyên nhân sai lệch</label><textarea class="textarea" id="receipt-variance-note" maxlength="1000" data-rc-field="varianceNote" data-code="${escapeHtml(receipt.code)}" ${editable && actionRoles("save-receipt").includes(state.role) ? "" : "disabled"}>${escapeHtml(receipt.varianceNote || "")}</textarea><p class="hint">Bắt buộc khi có chênh lệch thực nhận so với đặt hàng hoặc có hàng hư hỏng, kể cả trong ngưỡng cho phép và khi trả lô.</p></div>` }) : ""}
     </div>
     <div class="stack">
       ${card({
@@ -655,7 +655,7 @@ function viewStocktakeDetail(code) {
 
 function customerDetailHtml(customer) {
   const { id } = customer;
-  const addresses = customerShippingAddresses(customer);
+  const addresses = customerShippingEntries(customer);
   const ownsRecord = (code) => orderByCode(code)?.customerId === id || contractByCode(code)?.customerId === id;
   const row = (code, detail, amount, status, href) => {
     const content = `<span class="cell-main"><strong>${escapeHtml(code)}</strong><span class="cell-sub">${escapeHtml(detail)}</span></span>${status ? statusChip(status) : ""}<span class="num">${amount == null ? "—" : money(amount)}</span>`;
@@ -666,13 +666,21 @@ function customerDetailHtml(customer) {
     const rows = getRows();
     return `<div class="divider"></div><h3 class="section-title">${title}</h3>${summary}${rows.join("") || `<p class="muted small">${empty}</p>`}${linkLabel && rows.length ? `<p class="small mt-12"><a class="row-link" href="${hrefFor(route)}">${linkLabel}</a></p>` : ""}`;
   };
-  return `<div class="kv-grid">${[["Liên hệ", customer.contact], ["Điện thoại", customer.phone], ["Email", customer.email], ["Mã số thuế", customer.tax]].map(([label, value]) => `<div><div class="kv-label">${label}</div><div class="kv-value">${escapeHtml(value || "—")}</div></div>`).join("")}
-    <div class="full"><div class="kv-label">Địa chỉ giao hàng</div>${addresses.map((address, index) => `<div class="kv-value">${escapeHtml(address)}${index === 0 && addresses.length > 1 ? ' <span class="muted small">(Mặc định)</span>' : ""}</div>`).join("") || '<div class="kv-value">—</div>'}</div>
+  const kind = customer.kind || (customer.type === "Bán sỉ" ? "business" : "individual");
+  return `<div class="kv-grid">${[["Loại pháp nhân", kind === "business" ? "Doanh nghiệp" : "Cá nhân"], ["Liên hệ", customer.contact], ["Điện thoại", customer.phone], ["Email", customer.email], ["Mã số thuế", customer.tax]].map(([label, value]) => `<div><div class="kv-label">${label}</div><div class="kv-value">${escapeHtml(value || "—")}</div></div>`).join("")}
+    <div class="full"><div class="kv-label">Địa chỉ giao hàng</div>${addresses.map((entry, index) => `<div class="kv-value">${escapeHtml(shippingAddressLabel(entry))}${index === 0 && addresses.length > 1 ? ' <span class="muted small">(Mặc định)</span>' : ""}</div>`).join("") || '<div class="kv-value">—</div>'}</div>
     <div class="full"><div class="kv-label">Địa chỉ xuất hóa đơn</div><div class="kv-value">${escapeHtml(customer.invoiceAddress || "—")}</div></div>
     </div>
     ${section("orders", "Lịch sử đơn hàng", "Chưa có đơn hàng.", () => state.orders.filter((order) => order.customerId === id).map((order) => row(order.code, order.created, order.total, order.status, hrefFor("orders", order.code))))}
     ${section("quotes", "Lịch sử báo giá", "Chưa có báo giá.", () => state.quotes.filter((quote) => quote.customerId === id).map((quote) => row(quote.code, quote.createdAt, quoteTotals(quote).total, quoteStatus(quote), hrefFor("quotes", quote.code))))}
-    ${section("payments", "Lịch sử thanh toán", "Chưa có thanh toán.", () => state.payments.filter((payment) => payment.customerId === id || (!payment.customerId && ownsRecord(payment.record))).map((payment) => row(payment.id, [payment.record, payment.date, payment.method].filter(Boolean).join(" · "), payment.amount, payment.status)), "Mở Thanh toán & công nợ", `<p class="small">Còn phải thu: <strong>${money(customer.ar)}</strong></p>`)}
+    ${section("payments", "Công nợ theo đơn / hợp đồng", "Không có khoản phải thu.", () => arRecords().filter((record) => record.customerId === id).map((record) => {
+      const pending = state.payments.filter((payment) => payment.record === record.id && payment.status === "pending_confirm").reduce((sum, payment) => sum + payment.amount, 0);
+      const invoices = routeAllowed("documents") ? state.documents.filter((document) => document.type === "Hóa đơn" && document.record === record.id).map((document) => document.code) : null;
+      const detail = [record.kind, `Tổng ${money(record.total)}`, `Đã thu ${money(record.paid)}`, pending ? `Chờ xác nhận ${money(pending)}` : "", invoices && (invoices.length ? `Hóa đơn ${invoices.join(", ")}` : "Chưa có hóa đơn")].filter(Boolean).join(" · ");
+      const route = record.kind === "Hợp đồng" ? "contracts" : "orders";
+      return row(record.id, detail, record.remaining, record.status, routeAllowed(route) ? hrefFor(route, record.id) : "");
+    }), "", `<p class="small">Còn phải thu: <strong>${money(customer.ar)}</strong> · Khoản chờ xác nhận chưa tính vào số đã thu.</p>`)}
+    ${section("payments", "Lịch sử thanh toán", "Chưa có thanh toán.", () => state.payments.filter((payment) => payment.customerId === id || (!payment.customerId && ownsRecord(payment.record))).map((payment) => row(payment.id, [payment.record, payment.date, payment.method, payment.reference, payment.proofName ? `Chứng từ: ${payment.proofName}` : "Chưa có tệp chứng từ"].filter(Boolean).join(" · "), payment.amount, payment.status)), "Mở Thanh toán & công nợ")}
     ${section("documents", "Lịch sử hóa đơn", "Chưa có hóa đơn.", () => state.documents.filter((document) => document.type === "Hóa đơn" && ownsRecord(document.record)).map((document) => row(document.code, [document.record, document.date].filter(Boolean).join(" · "), document.amount)), "Mở danh sách chứng từ")}
     ${customer.note ? `<div class="divider"></div><p class="small muted">${escapeHtml(customer.note)}</p>` : ""}`;
 }
@@ -705,7 +713,7 @@ function filteredCustomers() {
   const search = state.ui.customerSearch.trim().toLowerCase();
   return state.customers.filter((customer) => {
     const matchesFilter = filter === "all" || (filter === "wholesale" && customer.type === "Bán sỉ") || (filter === "retail" && customer.type === "Bán lẻ");
-    const haystack = `${customer.name} ${customer.phone} ${customer.tax} ${customer.contact}`.toLowerCase();
+    const haystack = `${customer.id} ${customer.name} ${customer.phone} ${customer.tax} ${customer.contact}`.toLowerCase();
     return matchesFilter && (!search || haystack.includes(search));
   });
 }
@@ -726,7 +734,7 @@ function viewCustomers() {
   <div class="card">
     <div class="table-toolbar">
       <div class="toolbar-left">
-        <div class="search-box">${icon("search")}<input type="search" placeholder="Tìm tên, SĐT, mã số thuế…" value="${escapeHtml(state.ui.customerSearch)}" data-list-search="customers" data-list-target="customers-table"></div>
+        <div class="search-box">${icon("search")}<input type="search" placeholder="Tìm tên, SĐT, mã khách, mã số thuế…" value="${escapeHtml(state.ui.customerSearch)}" data-list-search="customers" data-list-target="customers-table"></div>
         ${filterTabs("customerFilter", tabs, state.ui.customerFilter)}
       </div>
       <div class="toolbar-right"><span class="muted small">${list.length} khách hàng</span></div>
@@ -766,13 +774,19 @@ function productsTableHtml(list) {
 }
 
 function filteredProducts() {
-  const filter = state.ui.productFilter;
+  const { productFilter: filter, productCategory: category, productOrigin: origin } = state.ui;
   const search = state.ui.productSearch.trim().toLowerCase();
   return state.products.filter((product) => {
     const matchesFilter = filter === "all" || (filter === "active" && product.status === "product_active") || (filter === "inactive" && product.status === "product_inactive") || (filter === "low" && availableOf(product) < product.min);
+    const matchesAttributes = (!category || product.category === category) && (!origin || product.origin === origin);
     const haystack = `${product.sku} ${product.name} ${product.category} ${product.origin}`.toLowerCase();
-    return matchesFilter && (!search || haystack.includes(search));
+    return matchesFilter && matchesAttributes && (!search || haystack.includes(search));
   });
+}
+
+function productAttributeFilter(key, label, values) {
+  const options = [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi"));
+  return `<select class="select-sm" aria-label="${label}" data-product-filter="${key}"><option value="">${label}: tất cả</option>${options.map((value) => `<option value="${escapeHtml(value)}"${value === state.ui[key] ? " selected" : ""}>${escapeHtml(value)}</option>`).join("")}</select>`;
 }
 
 function viewProducts() {
@@ -792,6 +806,8 @@ function viewProducts() {
     <div class="table-toolbar">
       <div class="toolbar-left">
         <div class="search-box">${icon("search")}<input type="search" placeholder="Tìm SKU, tên sản phẩm, xuất xứ…" value="${escapeHtml(state.ui.productSearch)}" data-list-search="products" data-list-target="products-table"></div>
+        ${productAttributeFilter("productCategory", "Loại", state.products.map((product) => product.category))}
+        ${productAttributeFilter("productOrigin", "Xuất xứ", state.products.map((product) => product.origin))}
         ${filterTabs("productFilter", tabs, state.ui.productFilter)}
       </div>
       <div class="toolbar-right"><span class="muted small">${list.length} SKU</span></div>
@@ -950,7 +966,7 @@ function viewSuppliers() {
       `<span>${escapeHtml(supplier.terms)}</span>`,
       `<span class="num">${supplierSupplyCatalog(supplier).length}</span>`,
       `<span>${escapeHtml(supplier.lastDelivery)}</span>`,
-      `<div class="row-actions"><button class="btn btn-ghost btn-sm" data-action="open-supplier" data-id="${escapeHtml(supplier.id)}" aria-label="Xem hồ sơ nhà cung cấp">${icon("eye")}</button>${ACTION_ROLES["edit-supplier"].includes(state.role) ? `<button class="btn btn-secondary btn-sm" data-action="edit-supplier" data-id="${escapeHtml(supplier.id)}">Sửa</button>` : ""}</div>`
+      `<div class="row-actions"><button class="btn btn-ghost btn-sm" data-action="open-supplier" data-id="${escapeHtml(supplier.id)}" aria-label="Xem hồ sơ nhà cung cấp">${icon("eye")}</button>${actionRoles("edit-supplier").includes(state.role) ? `<button class="btn btn-secondary btn-sm" data-action="edit-supplier" data-id="${escapeHtml(supplier.id)}">Sửa</button>` : ""}</div>`
     ]
   }));
   return `${pageHead({
@@ -1043,7 +1059,7 @@ function viewPurchaseRequests() {
   return `${pageHead({
     title: "Yêu cầu mua hàng",
     subtitle: "Đề xuất bổ sung hàng, luân chuyển qua Kế toán và Giám đốc trước khi đặt hàng.",
-    actions: `<button class="btn btn-secondary" data-action="export-requests">${icon("download")} Xuất danh sách</button>${state.role === "warehouse_manager" ? `<button class="btn btn-secondary" data-action="auto-purchase-request">${icon("clipboard")} Đề xuất nhập hàng tự động</button>` : ""}<button class="btn btn-primary" data-action="new-purchase-request">${icon("plus")} Lập yêu cầu mua</button>`
+    actions: `<button class="btn btn-secondary" data-action="export-requests">${icon("download")} Xuất danh sách</button>${actionRoles("new-purchase-request").includes(state.role) ? `<button class="btn btn-secondary" data-action="auto-purchase-request">${icon("clipboard")} Đề xuất nhập hàng tự động</button>` : ""}<button class="btn btn-primary" data-action="new-purchase-request">${icon("plus")} Lập yêu cầu mua</button>`
   })}
   <div class="banner info mb-16">${icon("clipboard")}<div>Yêu cầu mua chỉ đủ điều kiện đặt hàng khi có cả xác nhận của Kế toán và phê duyệt của Giám đốc. Hai bên có thể xem xét độc lập.</div></div>
   <div class="card">
@@ -1143,9 +1159,9 @@ function deliveryDetails(delivery) {
   const code = escapeHtml(delivery.code);
   const blocked = delivery.status !== "delivered" && deliveryReturnBlock(delivery);
   const attempts = deliveryAttempts(delivery);
-  const footer = delivery.status === "shipping" && ACTION_ROLES["delivery-result"].includes(state.role) && !deliveryReturnBlock(delivery, true)
+  const footer = delivery.status === "shipping" && actionRoles("delivery-result").includes(state.role) && !deliveryReturnBlock(delivery, true)
     ? `<button class="btn btn-danger" data-action="delivery-result" data-code="${code}" data-result="failed">Giao thất bại</button>${blocked ? "" : `<button class="btn btn-secondary" data-action="delivery-result" data-code="${code}" data-result="delivery_partial">Giao một phần</button><button class="btn btn-primary" data-action="delivery-result" data-code="${code}" data-result="delivered">Giao đủ</button>`}`
-    : !blocked && ["delivery_pending", "failed", "delivery_partial"].includes(delivery.status) && ACTION_ROLES["schedule-delivery"].includes(state.role)
+    : !blocked && ["delivery_pending", "failed", "delivery_partial"].includes(delivery.status) && actionRoles("schedule-delivery").includes(state.role)
       ? `<button class="btn btn-primary" data-action="schedule-delivery" data-code="${code}">${delivery.status === "delivery_pending" ? "Bàn giao vận chuyển" : "Giao lại phần còn thiếu"}</button>` : "";
   const summary = [["Phiếu xuất", delivery.issue], ["Đơn vị vận chuyển", delivery.carrier || "Chưa bàn giao"], ["Ngày dự kiến", delivery.planned], ["Mã vận đơn", delivery.tracking], ["Chi phí", money(delivery.fee)], ["Bên chịu phí", delivery.payer], ["Ghi chú", delivery.note]];
   const rows = (delivery.items || []).map(({ sku, qty }) => {
@@ -1163,7 +1179,7 @@ function returnDetails(item) {
   const condition = item.condition === "mixed" ? "Có hàng đạt và hàng hư hỏng" : item.condition === "good" ? "Đủ điều kiện bán lại" : item.condition === "damaged" ? "Hư hỏng / chờ xử lý" : "";
   const receipt = item.receivedAt ? `<div class="mt-12"><strong>Thực nhận: ${num(item.receivedQty ?? item.qty)}</strong><div class="small">Lúc ${escapeHtml(returnDeliveryTime(item.receivedAt))}${item.receiptRecordedAt ? ` · Ghi lúc ${escapeHtml(returnDeliveryTime(item.receiptRecordedAt))}` : ""}</div><div class="small">${escapeHtml(item.receiptNote)}</div>${deliveryAttachment(item.receiptEvidenceId, "Chứng từ nhận hàng hoàn")}</div>` : "";
   const resolution = (item.resolutionEvidence || []).map((entry) => `<div class="mt-12"><strong>${entry.track === "finance" ? "Tiền / công nợ" : "Đổi bù"} · ${escapeHtml(entry.reference)}</strong><div class="small">${escapeHtml(entry.note)} · ${escapeHtml(returnDeliveryTime(entry.recordedAt))}</div>${deliveryAttachment(entry.evidenceId, "Chứng từ đối chiếu")}</div>`).join("");
-  const actionButton = (action, label, style = "primary") => ACTION_ROLES[action].includes(state.role) ? `<button class="btn btn-${style}" data-action="${action}" data-code="${code}">${label}</button>` : "";
+  const actionButton = (action, label, style = "primary") => actionRoles(action).includes(state.role) ? `<button class="btn btn-${style}" data-action="${action}" data-code="${code}">${label}</button>` : "";
   const posted = returnIsPosted(item), financiallyResolved = returnFinanciallyResolved(item);
   const finance = financiallyResolved ? `<div class="banner success mt-16"><strong>Tài chính đã được Kế toán xác minh</strong><div>${escapeHtml(item.financialResolution.reference)} · Căn cứ: ${escapeHtml(item.financialResolution.authorizationReference)}</div><div>${escapeHtml(item.financialResolution.note)} · ${escapeHtml(returnDeliveryTime(item.financialResolution.resolvedAt))}</div></div>` : posted ? '<div class="banner warning mt-16">Đã ghi nhập kho; tiền / công nợ hoặc đổi bù còn chờ xác nhận. Lưu chứng từ không tự đóng hồ sơ.</div>' : "";
   const footer = !posted && item.status === "inspecting" ? actionButton("return-receive", "Ghi nhận thực nhận") : !posted && item.status === "return_received" ? actionButton("return-inspection", "Kiểm tra và nhập kho") : posted ? actionButton("return-finance-evidence", "Lưu chứng từ tiền / công nợ", "secondary") + actionButton("return-replacement-evidence", "Lưu chứng từ đổi bù", "secondary") + (!financiallyResolved ? actionButton("return-finance-resolve", "Xác nhận kết quả tài chính") : "") : "";
@@ -1220,7 +1236,7 @@ function viewReturns() {
   return `${pageHead({
     title: "Đổi trả hàng hóa",
     subtitle: "Theo dõi riêng thực nhận, nhập kho và xác nhận kết quả xử lý tài chính.",
-    actions: `<button class="btn btn-secondary" data-action="export-returns">${icon("download")} Xuất danh sách</button>${ACTION_ROLES["new-return"].includes(state.role) ? `<button class="btn btn-primary" data-action="new-return">${icon("plus")} Tiếp nhận đổi trả</button>` : ""}${ACTION_ROLES["new-undelivered-return"].includes(state.role) ? `<button class="btn btn-primary" data-action="new-undelivered-return">${icon("plus")} Nhận hàng giao không thành công</button>` : ""}`
+    actions: `<button class="btn btn-secondary" data-action="export-returns">${icon("download")} Xuất danh sách</button>${actionRoles("new-return").includes(state.role) ? `<button class="btn btn-primary" data-action="new-return">${icon("plus")} Tiếp nhận đổi trả</button>` : ""}${actionRoles("new-undelivered-return").includes(state.role) ? `<button class="btn btn-primary" data-action="new-undelivered-return">${icon("plus")} Nhận hàng giao không thành công</button>` : ""}`
   })}
   <div class="banner warning mb-16">${icon("alert")}<div><strong>Chỉ tiếp nhận lỗi từ SoulWine hoặc đơn vị vận chuyển.</strong> Hàng không lỗi do khách đổi ý bị từ chối theo chính sách đã xác nhận.</div></div>
   <div class="card">
@@ -1385,9 +1401,15 @@ function viewMovements() {
   </div>`;
 }
 
-function viewAccounts() {
+function filteredUsers() {
+  const filter = state.ui.userFilter;
+  const search = state.ui.userSearch.trim().toLocaleLowerCase("vi");
+  return state.users.filter((user) => (filter === "all" || user.status === filter) && (!search || `${user.name} ${user.dept}`.toLocaleLowerCase("vi").includes(search)));
+}
+
+function accountsTableHtml(list) {
   const director = state.role === "director";
-  const rows = state.users.map((user) => {
+  const rows = list.map((user) => {
     const credential = credentialByUserId(user.id);
     return {
       cells: [
@@ -1396,10 +1418,27 @@ function viewAccounts() {
         `<span class="chip accent">${escapeHtml(user.role)}</span>`,
         statusChip(user.status),
         loginStatusChip(user),
-        `<div class="row-actions">${director ? `<button class="btn btn-secondary btn-sm" data-action="reset-user-password" data-id="${escapeHtml(user.id)}">${icon("shield")} Cấp lại mật khẩu</button>${credential?.locked ? `<button class="btn btn-secondary btn-sm" data-action="unlock-account" data-id="${escapeHtml(user.id)}">${icon("check")} Mở khóa</button>` : ""}` : ""}<button class="btn btn-secondary btn-sm" data-action="toggle-user" data-id="${escapeHtml(user.id)}">${icon(user.status === "user_active" ? "lock" : "check")} ${user.status === "user_active" ? "Ngừng" : "Kích hoạt"}</button></div>`
+        `<div class="row-actions">${director ? `<button class="btn btn-secondary btn-sm" data-action="edit-user" data-id="${escapeHtml(user.id)}">${icon("edit")} Sửa</button><button class="btn btn-secondary btn-sm" data-action="reset-user-password" data-id="${escapeHtml(user.id)}">${icon("shield")} Cấp lại mật khẩu</button>${credential?.locked ? `<button class="btn btn-secondary btn-sm" data-action="unlock-account" data-id="${escapeHtml(user.id)}">${icon("check")} Mở khóa</button>` : ""}` : ""}<button class="btn btn-secondary btn-sm" data-action="toggle-user" data-id="${escapeHtml(user.id)}">${icon(user.status === "user_active" ? "lock" : "check")} ${user.status === "user_active" ? "Ngừng" : "Kích hoạt"}</button>${director ? `<button class="btn btn-danger btn-sm" data-action="delete-user" data-id="${escapeHtml(user.id)}">${icon("x")} Xóa</button>` : ""}</div>`
       ]
     };
   });
+  return dataTable([
+    { label: "Nhân sự" },
+    { label: "Bộ phận" },
+    { label: "Vai trò" },
+    { label: "Hồ sơ" },
+    { label: "Đăng nhập" },
+    { label: "", align: "num" }
+  ], rows, { minWidth: 1080 });
+}
+
+function viewAccounts() {
+  const list = filteredUsers();
+  const tabs = [
+    { value: "all", label: "Tất cả", count: state.users.length },
+    { value: "user_active", label: "Đang hoạt động", count: state.users.filter((user) => user.status === "user_active").length },
+    { value: "user_locked", label: "Ngừng hoạt động", count: state.users.filter((user) => user.status === "user_locked").length }
+  ];
   return `${pageHead({
     title: "Hồ sơ nhân sự",
     subtitle: "Thông tin liên hệ, vai trò, tài khoản đăng nhập và tình trạng truy cập.",
@@ -1407,40 +1446,37 @@ function viewAccounts() {
   })}
   <div class="banner info mb-16">${icon("shield")}<div><strong>Giám đốc cấp mật khẩu ban đầu và cấp lại khi cần.</strong> Nhân sự đổi mật khẩu ở lần đăng nhập đầu. Khôi phục mật khẩu trên thiết bị này không gửi thư điện tử. Tài khoản tạm khóa sau ${MAX_FAILED_LOGINS} lần nhập sai.</div></div>
   <div class="card">
-    ${dataTable([
-      { label: "Nhân sự" },
-      { label: "Bộ phận" },
-      { label: "Vai trò" },
-      { label: "Hồ sơ" },
-      { label: "Đăng nhập" },
-      { label: "", align: "num" }
-    ], rows, { minWidth: 980 })}
-    <div class="table-footer"><span>${state.users.length} hồ sơ nhân sự</span><span>Mật khẩu lưu dưới dạng đã băm trên thiết bị</span></div>
+    <div class="table-toolbar">
+      <div class="toolbar-left">
+        <div class="search-box">${icon("search")}<input type="search" aria-label="Tìm nhân sự" placeholder="Tìm theo tên hoặc bộ phận…" value="${escapeHtml(state.ui.userSearch)}" data-list-search="users" data-list-target="users-table"></div>
+        ${filterTabs("userFilter", tabs, state.ui.userFilter)}
+      </div>
+      <div class="toolbar-right"><span class="muted small">${list.length} hồ sơ</span></div>
+    </div>
+    <div id="users-table">${accountsTableHtml(list)}</div>
+    <div class="table-footer"><span>Hiển thị <strong>${list.length}</strong> / ${state.users.length} hồ sơ nhân sự</span><span>Mật khẩu lưu dưới dạng đã băm trên thiết bị</span></div>
   </div>`;
-}
-
-function matrixCell(value) {
-  if (value === "yes") return `<span class="yes">✓</span>`;
-  if (value === "pending") return `<span class="pending">?</span>`;
-  return `<span class="no">—</span>`;
 }
 
 function viewRoles() {
   const columns = ["director", "accountant", "sales_manager", "sales_staff", "warehouse_manager", "warehouse_staff"];
-  const permissions = [...CONFIGURABLE_ACTIONS, ["Quản lý nhân sự", "new-user"]].map(([label, action]) => ({ label, values: columns.map((role) => actionRoles(action).includes(role) ? "yes" : "no") }));
+  const permissions = [...CONFIGURABLE_ACTIONS, ["Quản lý nhân sự", "new-user"], ["Cấu hình phân quyền", "configure-permissions"]];
+  const editable = state.loggedIn && state.role === "director";
   return `${pageHead({
     title: "Phân quyền theo vai trò",
     subtitle: "Phạm vi chức năng theo vai trò đang được áp dụng trong không gian làm việc.",
-    actions: `<button class="btn btn-secondary" data-action="export-roles">${icon("download")} Xuất ma trận</button><button class="btn btn-primary" data-action="configure-permissions">${icon("edit")} Điều chỉnh quyền</button>`
+    actions: `<button class="btn btn-secondary" data-action="export-roles">${icon("download")} Xuất ma trận</button>${editable ? '<button class="btn btn-primary" type="submit" form="permission-matrix-form">Lưu phân quyền</button>' : ""}`
   })}
   <div class="banner info mb-16">${icon("shield")}<div>Vai trò hiển thị chức năng phù hợp trên thiết bị. Phân quyền và bảo vệ dữ liệu khi triển khai nhiều người dùng cần được thực thi bởi dịch vụ xác thực và máy chủ.</div></div>
-  <div class="card">
-    <div class="matrix-wrap"><table class="matrix">
-      <thead><tr><th>Quyền chức năng</th><th>Giám đốc</th><th>Kế toán</th><th>Quản lý bán hàng</th><th>Nhân viên bán hàng</th><th>Quản lý kho</th><th>Nhân viên kho</th></tr></thead>
-      <tbody>${permissions.map((permission) => `<tr><td>${escapeHtml(permission.label)}</td>${permission.values.map((value) => `<td>${matrixCell(value)}</td>`).join("")}</tr>`).join("")}</tbody>
+  <form id="permission-matrix-form" class="card">
+    <div class="card-body"><h2 class="section-title">Ma trận phân quyền hệ thống</h2><p class="hint">Giám đốc luôn giữ đủ quyền trong ma trận. Chọn quyền nghiệp vụ cho các vai trò khác rồi nhấn “Lưu phân quyền”. Quản lý nhân sự và cấu hình phân quyền chỉ dành cho Giám đốc.</p></div>
+    <div class="matrix-wrap"><table class="matrix permission-matrix">
+      <thead><tr><th scope="col">Quyền thao tác</th>${columns.map((role) => `<th scope="col">${escapeHtml(ROLES[role].label)}</th>`).join("")}</tr></thead>
+      <tbody>${permissions.map(([label, action, group]) => `<tr><th scope="row">${escapeHtml(label)}</th>${columns.map((role) => `<td><input type="checkbox" name="${action}" value="${role}" aria-label="${escapeHtml(`${label} · ${ROLES[role].label}`)}" ${actionRoles(action).includes(role) ? "checked" : ""} ${editable && group && role !== "director" ? "" : "disabled"}></td>`).join("")}</tr>`).join("")}</tbody>
     </table></div>
+    ${editable ? '<div class="card-body"><button class="btn btn-secondary" type="reset">Bỏ thay đổi</button></div>' : ""}
     <div class="table-footer"><span>Kiểm soát tách biệt người kiểm đếm và người xác nhận kho.</span><span>6 vai trò nghiệp vụ</span></div>
-  </div>`;
+  </form>`;
 }
 
 function viewSettings() {

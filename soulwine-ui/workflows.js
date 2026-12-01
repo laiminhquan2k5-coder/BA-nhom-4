@@ -34,6 +34,8 @@ const ACTION_ROLES = {
   "configure-permissions": ["director"],
   "toggle-user": ["director"],
   "toggle-product": ["director", "sales_manager"],
+  "delete-user": ["director"],
+  "edit-user": ["director"],
   "edit-stock-minimum": ["warehouse_manager"],
   "new-contract": ["sales_manager", "sales_staff"],
   "add-shipment": ["sales_manager", "sales_staff"],
@@ -51,6 +53,7 @@ Object.assign(ACTION_ROLES, {
 });
 
 const CONFIGURABLE_ACTIONS = [
+  ["Thêm / sửa / ngừng kinh doanh sản phẩm", "new-product", ["new-product", "edit-product", "toggle-product"]],
   ["Lập và sửa báo giá", "new-quote", ["new-quote", "save-quote", "submit-quote", "duplicate-quote", "add-line", "remove-line"]],
   ["Tạo / sửa / hủy đơn hàng", "new-order", ["new-order", "edit-order", "cancel-order", "create-wholesale-order"]],
   ["Ghi nhận thanh toán", "open-payment", ["open-payment"]],
@@ -58,37 +61,45 @@ const CONFIGURABLE_ACTIONS = [
   ["Yêu cầu xuất kho", "request-issue", ["request-issue"]],
   ["Xác nhận xuất kho", "issue-order", ["issue-order"]],
   ["Xác nhận nhập kho", "confirm-receipt", ["confirm-receipt", "return-receipt"]],
-  ["Lập yêu cầu mua", "new-purchase-request", ["new-purchase-request"]],
-  ["Hoàn tất kiểm kê", "complete-stocktake", ["complete-stocktake"]]
+  ["Lập yêu cầu mua", "new-purchase-request", ["new-purchase-request", "auto-purchase-request"]],
+  ["Hoàn tất kiểm kê", "complete-stocktake", ["finish-count", "complete-stocktake"]]
 ];
 
 function actionRoles(action) {
   const base = ACTION_ROLES[action];
   const group = CONFIGURABLE_ACTIONS.find((entry) => entry[2].includes(action));
-  const restriction = group && state.settings.actionRoles?.[group[1]];
-  return base && Array.isArray(restriction) ? base.filter((role) => restriction.includes(role)) : base;
+  const configured = group && state.settings.actionRoles?.[group[1]];
+  if (!base) return undefined;
+  if (!group) return base;
+  const roles = group && Array.isArray(configured) ? configured : base;
+  return ALL_ROLES.filter((role) => role === "director" || roles.includes(role));
 }
 
-function showPermissionSettings() {
-  const controls = CONFIGURABLE_ACTIONS.map(([label, key]) => `<fieldset class="field mb-16"><legend>${escapeHtml(label)}</legend>${ACTION_ROLES[key].map((role) => `<label class="checkline"><input type="checkbox" name="${key}" value="${role}" ${actionRoles(key).includes(role) ? "checked" : ""}> ${escapeHtml(ROLES[role].label)}</label>`).join("")}</fieldset>`).join("");
-  showForm("Điều chỉnh quyền thao tác", `<p class="hint mb-16">Chỉ bật lại hoặc giới hạn các quyền trong phạm vi vai trò chuẩn. Không cấp quyền cho vai trò ngoài ma trận mặc định.</p>${controls}${inputField("reason", "Lý do thay đổi", "text", "", "required maxlength=240")}`, (data) => {
-    if (!guardAction("configure-permissions")) return;
-    const reason = data.get("reason").trim();
-    if (!reason) return formError("Cần nhập lý do thay đổi quyền.");
+function savePermissionMatrix(data) {
+    if (!state.loggedIn || !state.users.some((user) => user.id === state.activeUserId && user.status === "user_active" && user.roleIds.includes("director")) || !guardAction("configure-permissions")) return;
     const next = {}, changes = [];
     for (const [label, key] of CONFIGURABLE_ACTIONS) {
       const previous = actionRoles(key);
       const requested = data.getAll(key);
-      const allowed = ACTION_ROLES[key].filter((role) => requested.includes(role));
-      if (allowed.length !== ACTION_ROLES[key].length) next[key] = allowed;
+      if (requested.some((role) => !ALL_ROLES.includes(role))) return toast("Vai trò không hợp lệ.", "warning");
+      const allowed = ALL_ROLES.filter((role) => role === "director" || requested.includes(role));
+      const defaults = ALL_ROLES.filter((role) => role === "director" || ACTION_ROLES[key].includes(role));
+      if (allowed.join() !== defaults.join()) next[key] = allowed;
       if (previous.join() !== allowed.join()) changes.push(`${label}: ${previous.map((role) => ROLES[role].label).join(", ") || "Không cấp"} → ${allowed.map((role) => ROLES[role].label).join(", ") || "Không cấp"}`);
     }
-    if (changes.length) {
-      state.settings.actionRoles = next;
-      addAudit("Cập nhật quyền vai trò", "Ma trận quyền", `${reason} · ${changes.join("; ")}`);
+    if (!changes.length) return toast("Không có quyền nào thay đổi.");
+    const previous = state.settings.actionRoles;
+    const previousAudit = state.audit.slice();
+    state.settings.actionRoles = next;
+    addAudit("Cập nhật quyền vai trò", "Ma trận quyền", changes.join("; "));
+    if (!persistWorkspace()) {
+      state.settings.actionRoles = previous;
+      state.audit = previousAudit;
+      renderStorageStatus();
+      return toast("Chưa lưu được ma trận quyền.", "error");
     }
-    closeDialog(); render(true); toast(changes.length ? "Đã lưu ma trận quyền trên thiết bị." : "Không có quyền nào thay đổi.");
-  });
+    render(true);
+    toast("Đã lưu ma trận quyền trên thiết bị.");
 }
 
 function guardAction(action) {
@@ -144,7 +155,7 @@ function quoteForEditing(code) {
 }
 
 function quoteEditable(quote) {
-  return !!quote && ["draft", "rejected"].includes(quote.status) && ACTION_ROLES["save-quote"].includes(state.role);
+  return !!quote && ["draft", "rejected"].includes(quote.status) && actionRoles("save-quote").includes(state.role);
 }
 
 function lockQuoteEditor() {
@@ -314,19 +325,48 @@ function showProductPicker() {
   showDialog({ title: "Thêm sản phẩm vào báo giá", body: `<div class="product-picker">${state.products.filter((product) => product.status === "product_active").map((product) => `<button class="picker-row" data-action="pick-product" data-sku="${product.sku}">${productCell(product.sku)}<span class="num">${money(product.wholesale)}</span>${icon("plus")}</button>`).join("")}</div>` });
 }
 
-function customerShippingAddresses(customer) {
+function customerShippingEntries(customer) {
   const saved = customer?.type === "Bán sỉ" && Array.isArray(customer.shippingAddresses) ? customer.shippingAddresses : [];
-  const addresses = [...new Set(saved.filter((address) => typeof address === "string").map((address) => address.trim()).filter(Boolean))];
+  // Older workspaces store each shipping address as a plain string.
+  const entries = saved.map((item) => typeof item === "string" ? { address: item } : item || {}).map((item) => ({ address: String(item.address || "").trim(), recipient: item.recipient || "", phone: item.phone || "" })).filter((item) => item.address);
+  const unique = entries.filter((item, index) => entries.findIndex((other) => other.address === item.address) === index);
   const legacy = typeof customer?.address === "string" ? customer.address.trim() : "";
-  return addresses.length ? addresses : legacy ? [legacy] : [];
+  return unique.length ? unique : legacy ? [{ address: legacy, recipient: "", phone: "" }] : [];
+}
+
+function customerShippingAddresses(customer) {
+  return customerShippingEntries(customer).map((entry) => entry.address);
+}
+
+function shippingAddressLabel(entry) {
+  return [entry.address, entry.recipient, entry.phone].filter(Boolean).join(" · ");
 }
 
 function shippingAddressFields(customer, current, label = "Địa chỉ nhận hàng") {
-  const addresses = customerShippingAddresses(customer);
+  const entries = customerShippingEntries(customer);
+  const addresses = entries.map((entry) => entry.address);
   const address = current?.trim() || addresses[0] || "";
   const manual = inputField("address", customer?.type === "Bán sỉ" && addresses.length ? "Địa chỉ khác" : label, "text", address, "required maxlength=240");
   if (customer?.type !== "Bán sỉ" || !addresses.length) return manual;
-  return `${selectField("savedAddress", label, [...addresses.map((item, index) => [item, index === 0 ? `${item} (mặc định)` : item]), ["", "Nhập địa chỉ khác"]], addresses.includes(address) ? address : "")}<div id="manual-shipping-address">${manual}</div>`;
+  return `${selectField("savedAddress", label, [...entries.map((entry, index) => [entry.address, index === 0 ? `${shippingAddressLabel(entry)} (mặc định)` : shippingAddressLabel(entry)]), ["", "Nhập địa chỉ khác"]], addresses.includes(address) ? address : "")}<div id="manual-shipping-address">${manual}</div>`;
+}
+
+function shippingAddressRow(entry = {}) {
+  const input = (name, label, value, attributes) => `<input class="input" name="${name}" aria-label="${label}" placeholder="${label}" value="${escapeHtml(value || "")}" ${attributes}>`;
+  return `<div class="address-row">${input("extraAddress", "Địa chỉ chi nhánh / kho nhận", entry.address, "maxlength=240")}${input("extraRecipient", "Người nhận", entry.recipient, "maxlength=120")}${input("extraPhone", "Điện thoại người nhận", entry.phone, "type=tel maxlength=20")}</div>`;
+}
+
+function readExtraShippingAddresses(data) {
+  const recipients = data.getAll("extraRecipient"), phones = data.getAll("extraPhone"), extras = [];
+  for (const [index, raw] of data.getAll("extraAddress").entries()) {
+    const entry = { address: String(raw).trim(), recipient: String(recipients[index] || "").trim(), phone: String(phones[index] || "").trim() };
+    if (!entry.address && !entry.recipient && !entry.phone) continue;
+    if (!entry.address) return `Dòng địa chỉ bổ sung ${index + 1} thiếu địa chỉ.`;
+    const digits = entry.phone.replace(/\D/g, "");
+    if (entry.phone && (digits.length < 8 || digits.length > 15)) return `Điện thoại người nhận ở dòng ${index + 1} cần từ 8 đến 15 chữ số.`;
+    extras.push(entry);
+  }
+  return extras;
 }
 
 function updateShippingAddressField() {
@@ -347,33 +387,41 @@ function selectedShippingAddress(data, customer) {
 function showCustomerForm(id) {
   const existing = id ? customerById(id) : null;
   const value = (name) => existing?.[name] || "";
-  const [primary = "", ...additional] = customerShippingAddresses(existing);
-  showForm(existing ? "Chỉnh sửa khách hàng" : "Thêm khách hàng", `<div class="form-grid">${inputField("name", "Tên cá nhân / doanh nghiệp", "text", value("name"), "required maxlength=120")}${selectField("type", "Nhóm khách hàng", [["Bán sỉ", "Khách sỉ / doanh nghiệp"], ["Bán lẻ", "Khách lẻ / cá nhân"]], value("type"))}${inputField("phone", "Số điện thoại", "tel", value("phone"), "required minlength=8 maxlength=20")}${inputField("email", "Email", "email", value("email"))}${inputField("tax", "Mã số thuế (nếu có)", "text", value("tax"))}${inputField("invoiceAddress", "Địa chỉ xuất hóa đơn (nếu có)", "text", value("invoiceAddress"))}</div>
-    ${inputField("address", "Địa chỉ giao hàng mặc định", "text", primary, "required maxlength=240")}
-    <div id="additional-shipping-addresses">${field("additionalAddresses", "Địa chỉ giao hàng bổ sung", `<textarea class="textarea" id="form-additionalAddresses" name="additionalAddresses" rows="3">${escapeHtml(additional.join("\n"))}</textarea>`, "Mỗi địa chỉ một dòng. Có thể chọn lại khi tạo đơn hoặc bàn giao vận chuyển.")}</div>
+  const [primary = { address: "" }, ...additional] = customerShippingEntries(existing);
+  const kind = existing?.kind || (existing?.type === "Bán sỉ" ? "business" : "individual");
+  showForm(existing ? "Chỉnh sửa khách hàng" : "Thêm khách hàng", `<div class="form-grid">${inputField("name", "Tên cá nhân / doanh nghiệp", "text", value("name"), "required maxlength=120")}${selectField("kind", "Loại pháp nhân", [["individual", "Cá nhân"], ["business", "Doanh nghiệp"]], kind)}${selectField("type", "Nhóm khách hàng", [["Bán sỉ", "Khách sỉ"], ["Bán lẻ", "Khách lẻ"]], value("type"))}${inputField("phone", "Số điện thoại", "tel", value("phone"), "required minlength=8 maxlength=20")}${inputField("email", "Email", "email", value("email"))}${inputField("tax", "Mã số thuế (bắt buộc với doanh nghiệp)", "text", value("tax"), "maxlength=14")}${inputField("invoiceAddress", "Địa chỉ xuất hóa đơn (nếu có)", "text", value("invoiceAddress"))}</div>
+    ${inputField("address", "Địa chỉ giao hàng mặc định", "text", primary.address, "required maxlength=240")}
+    <fieldset id="additional-shipping-addresses" class="plain-fieldset mt-16"><legend class="kv-label">Địa chỉ giao hàng bổ sung</legend><div id="shipping-address-rows">${[...additional, {}].map(shippingAddressRow).join("")}</div><button class="btn btn-secondary btn-sm mt-12" type="button" data-action="add-address-row">${icon("plus")} Thêm địa chỉ</button><p class="hint mt-12">Mỗi dòng gồm địa chỉ chi nhánh hoặc kho nhận, người nhận và điện thoại. Để trống cả dòng để bỏ địa chỉ.</p></fieldset>
     ${additional.length ? '<p id="retail-shipping-note" class="hint hidden">Khách lẻ chỉ giữ địa chỉ giao hàng mặc định khi lưu.</p>' : ""}`, (data) => {
     const phone = String(data.get("phone")).replace(/\D/g, "");
     if (phone.length < 8 || phone.length > 15) return formError("Số điện thoại cần từ 8 đến 15 chữ số.");
     if (state.customers.some((customer) => customer.id !== id && customer.phone.replace(/\D/g, "") === phone)) return formError("Số điện thoại đã thuộc hồ sơ khác. Kiểm tra để tránh tạo trùng.");
     const name = data.get("name").trim();
     if (!name) return formError("Nhập tên khách hàng.");
+    const kind = data.get("kind");
+    if (!["individual", "business"].includes(kind)) return formError("Chọn loại pháp nhân: cá nhân hoặc doanh nghiệp.");
+    const tax = data.get("tax").trim();
+    if (kind === "business" && !tax) return formError("Khách doanh nghiệp cần mã số thuế.");
+    if (tax && !/^\d{10}(-\d{3})?$/.test(tax)) return formError("Mã số thuế gồm 10 chữ số, hoặc 13 chữ số dạng 0101234567-001.");
     const type = data.get("type");
     const address = data.get("address").trim();
-    const extras = type === "Bán sỉ" ? (data.get("additionalAddresses") || "").split(/\r?\n/).map((item) => item.trim()).filter(Boolean) : [];
-    const shippingAddresses = [address, ...extras];
-    if (!address || shippingAddresses.some((item) => item.length > 240)) return formError("Nhập địa chỉ giao hàng mặc định; mỗi địa chỉ tối đa 240 ký tự.");
-    if (new Set(shippingAddresses.map((item) => item.toLocaleLowerCase("vi"))).size !== shippingAddresses.length) return formError("Danh sách địa chỉ giao hàng không được trùng.");
-    const fields = { name, contact: name, type, kind: type === "Bán sỉ" ? "business" : "individual", phone: data.get("phone"), email: data.get("email"), tax: data.get("tax"), address, shippingAddresses, invoiceAddress: data.get("invoiceAddress").trim() };
+    const extras = type === "Bán sỉ" ? readExtraShippingAddresses(data) : [];
+    if (typeof extras === "string") return formError(extras);
+    const shippingAddresses = [{ address, recipient: "", phone: "" }, ...extras];
+    if (!address || shippingAddresses.some((item) => item.address.length > 240)) return formError("Nhập địa chỉ giao hàng mặc định; mỗi địa chỉ tối đa 240 ký tự.");
+    if (new Set(shippingAddresses.map((item) => item.address.toLocaleLowerCase("vi"))).size !== shippingAddresses.length) return formError("Danh sách địa chỉ giao hàng không được trùng.");
+    const fields = { name, contact: existing?.contact || name, type, kind, phone: data.get("phone"), email: data.get("email"), tax, address, shippingAddresses, invoiceAddress: data.get("invoiceAddress").trim() };
     if (existing) Object.assign(existing, fields);
     else state.customers.unshift({ id: nextCode(state.customers, "id", "KH-", 3), ...fields, ar: 0, orders: 0, note: "" });
     addAudit(existing ? "Cập nhật khách hàng" : "Tạo khách hàng", name, data.get("phone"));
     closeDialog(); render(true); toast("Đã lưu hồ sơ khách hàng.");
   }, { input: () => {
     const form = document.getElementById("action-form");
-    if (!form?.elements.additionalAddresses) return;
+    const extras = form?.querySelector("#additional-shipping-addresses");
+    if (!extras) return;
     const wholesale = form.elements.type.value === "Bán sỉ";
-    form.elements.additionalAddresses.disabled = !wholesale;
-    form.querySelector("#additional-shipping-addresses").classList.toggle("hidden", !wholesale);
+    extras.disabled = !wholesale;
+    extras.classList.toggle("hidden", !wholesale);
     form.querySelector("#retail-shipping-note")?.classList.toggle("hidden", wholesale);
   } });
 }
@@ -824,7 +872,7 @@ function showShipmentForm(code) {
 }
 
 function updateReceiptInput(input) {
-  if (!state.loggedIn || workspaceStatus.conflict || !["warehouse_manager", "warehouse_staff"].includes(state.role)) return;
+  if (!state.loggedIn || workspaceStatus.conflict || !actionRoles("save-receipt").includes(state.role)) return;
   const receipt = receiptByCode(input.dataset.code);
   if (!receipt || receipt.status !== "receiving") return;
   if (input.dataset.rcField === "varianceNote") {
@@ -861,7 +909,7 @@ function refreshReceiptEditor(receipt) {
       if (next) { element.innerHTML = next.innerHTML; element.className = next.className; element.style.cssText = next.style.cssText; }
     });
   }
-  viewElement.querySelectorAll("[data-action]").forEach((element) => { const roles = ACTION_ROLES[element.dataset.action]; if (roles && !roles.includes(state.role)) element.disabled = true; });
+  viewElement.querySelectorAll("[data-action]").forEach((element) => { const roles = actionRoles(element.dataset.action); if (roles && !roles.includes(state.role)) element.disabled = true; });
 }
 
 function confirmReceipt(code, returnLot = false) {
@@ -918,7 +966,7 @@ function confirmReceipt(code, returnLot = false) {
 }
 
 function updateStocktakeInput(input) {
-  if (workspaceStatus.conflict || !["warehouse_manager", "warehouse_staff"].includes(state.role)) return;
+  if (!state.loggedIn || workspaceStatus.conflict || !([...actionRoles("complete-stocktake"), "warehouse_staff"].includes(state.role))) return;
   const stocktake = stocktakeByCode(input.dataset.code);
   const line = stocktake?.lines.find((item) => item.sku === input.dataset.sku);
   if (!line || stocktake.status !== "counting" || !isStocktakeLocked(stocktake)) return;
@@ -944,7 +992,7 @@ function updateStocktakeInput(input) {
   const missing = document.getElementById("st-missing");
   if (missing) { missing.className = `banner ${progress.missing ? "warning" : "success"} mb-16`; missing.textContent = progress.missing ? `${progress.missing} mã chưa nhập. Nhập đủ, kể cả số 0, để hoàn tất đếm.` : "Đã nhập đủ số liệu. Có thể hoàn tất đếm để đối chiếu."; }
   const button = document.getElementById("st-finish");
-  if (button) button.disabled = progress.missing > 0 || state.role !== "warehouse_manager";
+  if (button) button.disabled = progress.missing > 0 || !actionRoles("finish-count").includes(state.role);
   scheduleWorkspaceSave();
 }
 
@@ -1021,7 +1069,7 @@ function showNewStocktakeForm() {
 }
 
 function canCancelStocktake(period) {
-  return state.loggedIn && state.role === "warehouse_manager" && state.settings.rules.allowStocktakeCancellation === true &&
+  return state.loggedIn && actionRoles("cancel-stocktake").includes(state.role) && state.settings.rules.allowStocktakeCancellation === true &&
     period && isStocktakeLocked(period) && ["counting", "reconciling", "reported"].includes(period.status);
 }
 
@@ -1044,7 +1092,7 @@ function showCustomer(id) {
   const customer = customerById(id);
   if (!customer) return;
   showDialog({ drawer: true, title: customer.name, subtitle: `${customer.id} · ${customer.type}`, body: customerDetailHtml(customer),
-    footer: ACTION_ROLES["edit-customer"].includes(state.role) ? `<button class="btn btn-primary" data-action="edit-customer" data-id="${escapeHtml(customer.id)}">${icon("edit")}Chỉnh sửa hồ sơ</button>` : "" });
+    footer: actionRoles("edit-customer").includes(state.role) ? `<button class="btn btn-primary" data-action="edit-customer" data-id="${escapeHtml(customer.id)}">${icon("edit")}Chỉnh sửa hồ sơ</button>` : "" });
 }
 
 function showProduct(sku) {
@@ -1056,24 +1104,93 @@ function showProduct(sku) {
     actionRoles("edit-product").includes(state.role) ? `<button class="btn btn-primary" data-action="edit-product" data-sku="${skuAttr}">${icon("edit")}Chỉnh sửa</button>` : "",
     actionRoles("edit-stock-minimum").includes(state.role) ? `<button class="btn btn-primary" data-action="edit-stock-minimum" data-sku="${skuAttr}">${icon("edit")} Thiết lập định mức tồn</button>` : ""
   ].join("");
-  showDialog({ drawer: true, title: product.name, subtitle: `${product.sku} · ${product.origin}`, body: `${productCell(sku)}<div class="divider"></div><div class="kv-grid">${[["Nhóm", product.category], ["Nồng độ", product.abv], ["Dung tích", product.volume], ["Đơn vị", product.unit], ["Giá lẻ", money(product.retail)], ["Giá sỉ", money(product.wholesale)], ["Tồn vật lý", product.physical], ["Đang giữ", product.held], ["Hàng lỗi", product.damaged], ["Khả dụng", availableOf(product)], ["Định mức tồn tối thiểu", product.min]].map(([label, value]) => `<div><div class="kv-label">${escapeHtml(label)}</div><div class="kv-value">${escapeHtml(value)}</div></div>`).join("")}</div><div class="divider"></div>${statusChip(product.status)}<p class="hint mt-12">Nhà cung cấp: ${escapeHtml(supplierName(product.supplier))}</p><button class="btn btn-secondary btn-block" type="button" data-action="product-history" data-sku="${skuAttr}">${icon("history")} Xem lịch sử giao dịch (thẻ kho)</button>`, footer });
+  showDialog({ drawer: true, title: product.name, subtitle: `${product.sku} · ${product.origin}`, body: `${productCell(sku)}<div class="divider"></div><div class="kv-grid">${[["Nhóm", product.category], ["Nồng độ", product.abv], ["Dung tích / quy cách", product.volume], ["Đơn vị", product.unit], ["Hệ số quy đổi", product.conversion ? `1 ${product.unit} = ${num(product.conversion)} chai` : "Chưa thiết lập"], ["Giá lẻ", money(product.retail)], ["Giá sỉ", money(product.wholesale)], ["Tồn vật lý", product.physical], ["Đang giữ", product.held], ["Hàng lỗi", product.damaged], ["Khả dụng", availableOf(product)], ["Định mức tồn tối thiểu", product.min]].map(([label, value]) => `<div><div class="kv-label">${escapeHtml(label)}</div><div class="kv-value">${escapeHtml(value)}</div></div>`).join("")}</div>${product.description ? `<p class="small mt-12">${escapeHtml(product.description)}</p>` : ""}<div class="divider"></div>${statusChip(product.status)}<p class="hint mt-12">Nhà cung cấp: ${escapeHtml(supplierName(product.supplier))}</p><button class="btn btn-secondary btn-block" type="button" data-action="product-history" data-sku="${skuAttr}">${icon("history")} Xem lịch sử giao dịch</button>`, footer });
 }
 
-function showUserForm() {
-  showForm("Thêm nhân sự", `<div class="form-grid">${inputField("name", "Họ tên", "text", "", "required")}${inputField("email", "Email đăng nhập", "email", "", "required")}${inputField("phone", "Điện thoại", "tel", "", "required")}${selectField("role", "Vai trò được phân công", Object.entries(ROLES).map(([key, role]) => [key, role.label]))}${inputField("password", "Mật khẩu ban đầu", "password", "", "required minlength=8 maxlength=64 autocomplete=new-password")}${inputField("confirm", "Nhập lại mật khẩu ban đầu", "password", "", "required autocomplete=new-password")}</div><label class="checkline mt-12"><input type="checkbox" name="mustChange" checked> Yêu cầu nhân sự đổi mật khẩu ở lần đăng nhập đầu tiên</label><p class="hint mt-12">Mật khẩu được băm trước khi lưu trên thiết bị. Nhân sự dùng email và mật khẩu này để đăng nhập; hãy chuyển trực tiếp, không gửi qua kênh không bảo mật.</p>`, async (data) => {
+function productTransactions(sku, type = "all") {
+  const sources = [
+    { kind: "order", label: "Đơn bán", route: "orders", records: state.orders, dateOf: (order) => order.created, qtyOf: (line) => line.qty },
+    { kind: "receipt", label: "Phiếu nhập", route: "receipts", records: state.receipts, dateOf: (receipt) => receipt.eta, qtyOf: (line) => line.received ?? line.ordered }
+  ];
+  return sources
+    .filter((source) => (type === "all" || type === source.kind) && routeAllowed(source.route))
+    .flatMap(({ kind, label, route, records, dateOf, qtyOf }) => records
+      .filter((record) => record.lines.some((line) => line.sku === sku))
+      .map((record) => ({ kind, label, code: record.code, date: dateOf(record), status: record.status, href: hrefFor(route, record.code), qty: record.lines.filter((line) => line.sku === sku).reduce((sum, line) => sum + qtyOf(line), 0) })))
+    .sort((a, b) => isoDate(b.date).localeCompare(isoDate(a.date)));
+}
+
+function showProductTransactions(sku, type = "all") {
+  const product = productBySku(sku);
+  if (!product) return;
+  const skuAttr = escapeHtml(sku);
+  const kinds = [["all", "Tất cả", ""], ["order", "Đơn bán", "orders"], ["receipt", "Phiếu nhập", "receipts"]].filter(([, , route]) => !route || routeAllowed(route));
+  const tabs = `<div class="filter-tabs mb-16" aria-label="Lọc loại giao dịch">${kinds.map(([value, label]) => `<button class="filter-tab ${value === type ? "active" : ""}" aria-pressed="${value === type}" data-action="product-history" data-sku="${skuAttr}" data-type="${value}">${label}</button>`).join("")}</div>`;
+  const rows = productTransactions(sku, type).map((row) => ({ cells: [escapeHtml(row.label), `<a class="row-link" href="${row.href}">${escapeHtml(row.code)}</a>`, escapeHtml(row.date), `<span class="num">${num(row.qty)}</span>`, statusChip(row.status)] }));
+  const list = rows.length ? dataTable([{ label: "Loại" }, { label: "Chứng từ" }, { label: "Ngày" }, { label: "Số lượng", align: "num" }, { label: "Trạng thái" }], rows, { minWidth: 560 }) : '<p class="muted small">Không có giao dịch phù hợp với mã sản phẩm và bộ lọc đang chọn.</p>';
+  const stockCard = routeAllowed("movements") ? `<button class="btn btn-secondary btn-block mt-16" type="button" data-action="product-stock-card" data-sku="${skuAttr}">${icon("history")} Mở thẻ kho của sản phẩm</button>` : "";
+  showDialog({ drawer: true, title: "Lịch sử giao dịch", subtitle: `${product.sku} · ${product.name}`, body: `${tabs}${list}${stockCard}` });
+}
+
+function activeDirectorCount() {
+  return state.users.filter((user) => user.status === "user_active" && user.roleIds.includes("director")).length;
+}
+
+function userDeletionRefusal(user) {
+  const actor = state.users.find((item) => item.id === state.activeUserId);
+  if (!(actor?.status === "user_active" && actor.roleIds.includes("director"))) return "Chỉ Giám đốc đang hoạt động được xóa tài khoản.";
+  if (user.id === state.activeUserId) return "Không thể xóa hồ sơ đang sử dụng.";
+  if (user.status === "user_active" && user.roleIds.includes("director") && activeDirectorCount() <= 1) return "Cần duy trì ít nhất một hồ sơ Giám đốc hoạt động.";
+  return "";
+}
+
+const USER_FIELD_LABELS = { name: "Họ tên", email: "Email", phone: "Điện thoại", dept: "Bộ phận", role: "Vai trò" };
+
+function showUserForm(id) {
+  const existing = id ? state.users.find((user) => user.id === id) : null;
+  const value = (name) => existing?.[name] || "";
+  const passwordFields = existing ? "" : `${inputField("password", "Mật khẩu ban đầu", "password", "", "required minlength=8 maxlength=64 autocomplete=new-password")}${inputField("confirm", "Nhập lại mật khẩu ban đầu", "password", "", "required autocomplete=new-password")}`;
+  const passwordNotes = existing ? "" : `<label class="checkline mt-12"><input type="checkbox" name="mustChange" checked> Yêu cầu nhân sự đổi mật khẩu ở lần đăng nhập đầu tiên</label><p class="hint mt-12">Mật khẩu được băm trước khi lưu trên thiết bị. Nhân sự dùng email và mật khẩu này để đăng nhập; hãy chuyển trực tiếp, không gửi qua kênh không bảo mật.</p>`;
+  showForm(existing ? "Cập nhật nhân sự" : "Thêm nhân sự", `<div class="form-grid">${inputField("name", "Họ tên", "text", value("name"), "required")}${inputField("email", "Email đăng nhập", "email", value("email"), "required")}${inputField("phone", "Điện thoại", "tel", value("phone"), "required")}${selectField("dept", "Bộ phận", DEPARTMENTS.map((dept) => [dept, dept]), value("dept"))}${selectField("role", "Vai trò được phân công", Object.entries(ROLES).map(([key, role]) => [key, role.label]), existing?.roleIds[0])}${passwordFields}</div>${passwordNotes}`, async (data) => {
     const email = data.get("email").trim().toLowerCase();
-    if (state.users.some((user) => user.email.toLowerCase() === email) || credentialByEmail(email)) return formError("Email đã thuộc hồ sơ khác.");
-    const role = ROLES[data.get("role")];
+    const emailOwner = credentialByEmail(email);
+    if (state.users.some((user) => user.id !== id && user.email.toLowerCase() === email) || (emailOwner && emailOwner.userId !== id)) return formError("Email đã thuộc hồ sơ khác.");
     if (!data.get("name").trim()) return formError("Nhập họ tên hợp lệ.");
+    const dept = data.get("dept");
+    if (!DEPARTMENTS.includes(dept)) return formError("Bộ phận không hợp lệ.");
+    const roleKey = data.get("role");
+    if (!ALL_ROLES.includes(roleKey)) return formError("Vai trò không hợp lệ.");
+    const role = ROLES[roleKey];
+    const fields = { name: data.get("name").trim(), email, phone: data.get("phone"), dept, role: role.label, roleIds: [roleKey] };
+    if (existing) return saveUserProfile(existing, fields);
     const policy = passwordPolicyError(data.get("password"));
     if (policy) return formError(policy);
     if (data.get("password") !== data.get("confirm")) return formError("Mật khẩu nhập lại chưa khớp.");
-    const user = { id: nextCode(state.users, "id", "U-", 3), name: data.get("name").trim(), email, phone: data.get("phone"), dept: role.dept, role: role.label, roleIds: [data.get("role")], status: "user_active" };
+    const user = { id: nextCode(state.users, "id", "U-", 3), ...fields, status: "user_active" };
     state.users.push(user);
     await createUserCredential(user.id, email, data.get("password"), data.has("mustChange"));
-    addAudit("Thêm nhân sự", email, role.label);
+    addAudit("Thêm nhân sự", email, `${dept} · ${role.label}`);
     closeDialog(); render(true); toast("Đã thêm hồ sơ và cấp tài khoản đăng nhập.");
   });
+}
+
+function saveUserProfile(user, fields) {
+  if (user.id === state.activeUserId && user.roleIds.join() !== fields.roleIds.join()) return formError("Không thể đổi vai trò của hồ sơ đang sử dụng. Nhờ một Giám đốc khác thực hiện.");
+  const changes = Object.entries(USER_FIELD_LABELS).filter(([key]) => (user[key] || "") !== fields[key]).map(([key, label]) => `${label}: ${user[key] || "Trống"} → ${fields[key] || "Trống"}`);
+  if (!changes.length) { closeDialog(); return toast("Không có thông tin nào thay đổi.", "info"); }
+  const credential = credentialByUserId(user.id);
+  const previous = { user: { ...user }, credentialEmail: credential?.email, audit: state.audit.slice() };
+  Object.assign(user, fields);
+  if (credential) credential.email = fields.email;
+  addAudit("Cập nhật nhân sự", fields.email, changes.join("; "));
+  if (!persistWorkspace()) {
+    Object.assign(user, previous.user);
+    if (credential) credential.email = previous.credentialEmail;
+    state.audit = previous.audit;
+    renderStorageStatus();
+    return formError("Chưa lưu được thay đổi. Hồ sơ vẫn giữ nguyên, hãy thử lại.");
+  }
+  closeDialog(); render(true); toast("Đã cập nhật hồ sơ nhân sự.");
 }
 
 function showInvoiceForm(record) {
@@ -1137,7 +1254,7 @@ function dispatchAction(action, data = {}) {
   if (action === "redeliver-po" && data.previous) return showReceiptForm(data.code, data.previous);
   if (action === "record-supplier-payment" || action === "record-purchase-cost") return showPurchaseFinanceForm(data.code, action === "record-purchase-cost");
   if (action === "open-po") return showSecondaryDetails("purchase-order", data.code);
-  const managementActions = ["new-product", "edit-product", "new-supplier", "opening-stock", "new-purchase-request", "create-po", "create-receipt", "create-wholesale-order", "schedule-delivery", "new-return", "add-cart-row", "remove-cart-row", "backup-workspace", "retry-save", "reload-workspace", "download-recovery", "restore-backup", "clear-workspace", "discard-settings", "metric-help", "clear-filters", "sort-table", "page-table", "open-help", "view-attachment", "reset-user-password", "unlock-account", "change-password", "connect-sync", "disconnect-sync"];
+  const managementActions = ["new-product", "edit-product", "new-supplier", "opening-stock", "new-purchase-request", "create-po", "create-receipt", "create-wholesale-order", "schedule-delivery", "new-return", "add-cart-row", "remove-cart-row", "backup-workspace", "retry-save", "reload-workspace", "download-recovery", "restore-backup", "clear-workspace", "discard-settings", "metric-help", "clear-filters", "sort-table", "page-table", "open-help", "view-attachment", "reset-user-password", "unlock-account", "connect-sync", "disconnect-sync"];
   if (managementActions.includes(action)) return handleManagementAction(action, data);
   if (action.startsWith("export-")) { closePopover(); return exportData(action); }
   if (action.startsWith("refresh-")) { state.lastRefresh = nowTime(); render(true); return toast("Đã đối chiếu dữ liệu trên thiết bị.", "info"); }
@@ -1149,6 +1266,11 @@ function dispatchAction(action, data = {}) {
     case "edit-supplier": return showSupplierForm(data.id);
     case "supplier-catalog": return showSupplierCatalogForm(data.id);
     case "edit-customer": return showCustomerForm(data.id);
+    case "add-address-row": {
+      document.getElementById("shipping-address-rows")?.insertAdjacentHTML("beforeend", shippingAddressRow());
+      activeDialog.dirty = true;
+      return;
+    }
     case "close-dialog": return closeDialog();
     case "confirm-dialog": { const callback = activeDialog?.confirm; closeDialog(true); try { if (callback) callback(); } catch (error) { toast(error.message, "error"); } return; }
     case "keep-editing": return keepDialogEditing();
@@ -1182,7 +1304,6 @@ function dispatchAction(action, data = {}) {
     case "remove-line": if (quoteEditable(currentQuote())) { currentQuote().lines = currentQuote().lines.filter((line) => line.sku !== data.sku); render(true); } return;
     case "new-customer": return showCustomerForm();
     case "new-order": return showRetailOrderForm();
-    case "configure-permissions": return showPermissionSettings();
     case "edit-order": return showOrderChange(data.code);
     case "cancel-order": return showOrderChange(data.code, true);
     case "open-payment": return showPaymentForm(data.record);
@@ -1258,7 +1379,8 @@ function dispatchAction(action, data = {}) {
     case "open-customer": return showCustomer(data.id);
     case "open-product": return showProduct(data.sku);
     case "edit-stock-minimum": return showStockMinimumForm(data.sku);
-    case "product-history": {
+    case "product-history": return showProductTransactions(data.sku, data.type);
+    case "product-stock-card": {
       if (!routeAllowed("movements")) return toast("Tra cứu lịch sử giao dịch thuộc quyền xem thẻ kho.", "warning");
       state.ui.movementSearch = data.sku;
       state.ui.movementType = "all";
@@ -1283,7 +1405,31 @@ function dispatchAction(action, data = {}) {
       const user = state.users.find((item) => item.id === data.id);
       if (user.id === state.activeUserId) return toast("Không thể vô hiệu hóa hồ sơ đang sử dụng.", "warning");
       if (user.status === "user_active" && user.roleIds.includes("director") && state.users.filter((item) => item.status === "user_active" && item.roleIds.includes("director")).length <= 1) return toast("Cần duy trì ít nhất một hồ sơ Giám đốc hoạt động.", "warning");
-      return confirmAction("Đổi trạng thái hồ sơ", `Cập nhật ${user.name}. Hồ sơ ngừng hoạt động không xuất hiện trong danh sách chọn không gian làm việc.`, () => { user.status = user.status === "user_active" ? "user_locked" : "user_active"; addAudit("Đổi trạng thái nhân sự", user.id, user.status); render(true); toast("Đã cập nhật hồ sơ nhân sự."); }, true);
+      return confirmAction("Đổi trạng thái hồ sơ", `Cập nhật ${user.name}. Hồ sơ ngừng hoạt động không xuất hiện trong danh sách chọn không gian làm việc.`, () => { user.status = user.status === "user_active" ? "user_locked" : "user_active"; addAudit("Đổi trạng thái nhân sự", user.email || user.id, STATUS_META[user.status].label); render(true); toast("Đã cập nhật hồ sơ nhân sự."); }, true);
+    }
+    case "edit-user": return showUserForm(data.id);
+    case "delete-user": {
+      const user = state.users.find((item) => item.id === data.id);
+      if (!user) return;
+      const refusal = userDeletionRefusal(user);
+      if (refusal) return toast(refusal, "warning");
+      const credential = credentialByUserId(user.id);
+      return confirmAction("Xóa tài khoản nhân sự", `Xóa vĩnh viễn hồ sơ ${user.name} (${user.email || "chưa có email"})${credential ? " và thông tin đăng nhập của họ" : ""}. Chứng từ, giao dịch và nhật ký kiểm soát được giữ lại để truy vết. Không hoàn tác được sau khi xác nhận.`, () => {
+        const current = state.users.find((item) => item.id === user.id);
+        const lateRefusal = current ? userDeletionRefusal(current) : "Tài khoản không còn tồn tại. Tải lại danh sách.";
+        if (lateRefusal) { closeDialog(); return toast(lateRefusal, "warning"); }
+        const previous = { users: state.users, credentials: state.credentials, audit: state.audit.slice() };
+        state.credentials = state.credentials.filter((item) => item.userId !== user.id);
+        state.users = state.users.filter((item) => item.id !== user.id);
+        addAudit("Xóa tài khoản nhân sự", user.email || user.name, "Hồ sơ và thông tin đăng nhập đã xóa; nhật ký kiểm soát giữ nguyên");
+        if (!persistWorkspace()) {
+          Object.assign(state, previous);
+          renderStorageStatus();
+          return toast("Chưa lưu được thao tác xóa. Tài khoản vẫn giữ nguyên.", "error");
+        }
+        render(true);
+        toast("Đã xóa tài khoản nhân sự.");
+      }, true);
     }
     case "toggle-product": {
       const product = productBySku(data.sku);

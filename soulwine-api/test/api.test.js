@@ -129,22 +129,16 @@ describe("SoulWine API", () => {
     assert.ok(otpNote.length >= 1);
   });
 
-  it("tách quyền Giám đốc và Thủ kho; đổi mật khẩu thu hồi phiên khác", async () => {
+  it("tách quyền Giám đốc và Thủ kho; chỉ cho đặt mật khẩu trong phiên khởi tạo", async () => {
     const director = await login("director");
     assert.equal((await api("GET", "/api/stock", { token: director })).status, 200);
     assert.equal((await api("POST", "/api/auth/session", { token: director, body: { role: "warehouse_manager" } })).data.code, "invalid_role");
     const warehouse = await login("warehouse_manager");
     assert.equal((await api("GET", "/api/stock", { token: warehouse })).data.code, "must_change_password");
     assert.equal((await api("POST", "/api/auth/session", { token: warehouse, body: { role: "director" } })).data.code, "invalid_role");
-    const token = await establish("director", "GiamDocMoi@2026");
-    const wrongCurrent = await api("POST", "/api/auth/change-password", { token, body: { currentPassword: "SaiHienTai1", newPassword: "DoiLan2@2026", confirm: "DoiLan2@2026" } });
-    assert.equal(wrongCurrent.status, 400);
-    const secondSession = await login("director", { selectRole: true });
-    const change = await api("POST", "/api/auth/change-password", { token, body: { currentPassword: "GiamDocMoi@2026", newPassword: "DoiLan2@2026", confirm: "DoiLan2@2026" } });
-    assert.equal(change.status, 200);
-    const revoked = await api("GET", "/api/stock", { token: secondSession });
-    assert.equal(revoked.status, 401);
-    accountPassword[emails.director] = "DoiLan2@2026";
+    const denied = await api("POST", "/api/auth/change-password", { token: director, body: { currentPassword: accountPassword[emails.director], newPassword: "DoiLan2@2026" } });
+    assert.equal(denied.status, 403);
+    assert.equal(denied.data.code, "password_reset_required");
   });
 
   it("ghi nhận yêu cầu trái quyền vào nhật ký (request.rejected)", async () => {

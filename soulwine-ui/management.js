@@ -6,7 +6,7 @@ Object.assign(ACTION_ROLES, {
   "redeliver-po": ["warehouse_manager", "warehouse_staff"], "record-supplier-payment": ["accountant"], "record-purchase-cost": ["accountant"],
   "create-wholesale-order": ["sales_manager", "sales_staff"], "schedule-delivery": ["sales_manager", "sales_staff", "warehouse_manager"],
   "new-return": ["sales_manager", "sales_staff"], "restore-backup": ["director"], "clear-workspace": ["director"],
-  "reset-user-password": ["director"], "unlock-account": ["director"], "change-password": ALL_ROLES,
+  "reset-user-password": ["director"], "unlock-account": ["director"], "delete-user": ["director"],
   "connect-sync": ALL_ROLES, "disconnect-sync": ALL_ROLES
 });
 
@@ -66,14 +66,19 @@ function saveSettings(form) {
 
 function showProductForm(sku) {
   const product = sku ? productBySku(sku) : null;
-  const values = product || { sku: nextCode(state.products, "sku", "SW-"), name: "", category: "Vang đỏ", unit: "Chai", retail: 0, wholesale: 0, min: 0, origin: "", volume: "", abv: "", supplier: "" };
-  showForm(product ? "Chỉnh sửa sản phẩm" : "Thêm sản phẩm", `<div class="form-grid">${inputField("sku", "Mã SKU", "text", values.sku, `required pattern='[A-Za-z0-9_-]{1,40}' ${product ? "readonly" : ""}`)}${inputField("name", "Tên sản phẩm", "text", values.name, "required maxlength=160")}${selectField("category", "Nhóm sản phẩm", ["Vang đỏ", "Vang trắng", "Vang sủi", "Whisky", "Quà tặng", "Khác"].map((name) => [name, name]), values.category)}${selectField("unit", "Đơn vị tính", ["Chai", "Hộp", "Thùng"].map((name) => [name, name]), values.unit)}${inputField("retail", "Giá bán lẻ (VND)", "number", values.retail, "required min=0 step=1")}${inputField("wholesale", "Giá bán sỉ (VND)", "number", values.wholesale, "required min=0 step=1")}${inputField("min", "Định mức tồn tối thiểu", "number", values.min, "required min=0 step=1")}${selectField("supplier", "Nhà cung cấp", [["", "Chưa chỉ định"], ...state.suppliers.map((supplier) => [supplier.id, supplier.name])], values.supplier)}${inputField("origin", "Xuất xứ", "text", values.origin)}${inputField("volume", "Dung tích / quy cách", "text", values.volume)}${inputField("abv", "Nồng độ", "text", values.abv)}</div>`, (data) => {
+  const values = product || { sku: nextCode(state.products, "sku", "SW-"), name: "", category: "Vang đỏ", unit: "Chai", retail: 0, wholesale: 0, min: 0, origin: "", volume: "", abv: "", supplier: "", description: "" };
+  const packagingOptions = [...new Set([...PACKAGING_OPTIONS, product?.volume].filter(Boolean))];
+  showForm(product ? "Chỉnh sửa sản phẩm" : "Thêm sản phẩm", `<div class="form-grid">${inputField("sku", "Mã SKU", "text", values.sku, `required pattern='[A-Za-z0-9_-]{1,40}' ${product ? "readonly" : ""}`)}${inputField("name", "Tên sản phẩm", "text", values.name, "required maxlength=160")}${selectField("category", "Nhóm sản phẩm", ["Vang đỏ", "Vang trắng", "Vang sủi", "Whisky", "Quà tặng", "Khác"].map((name) => [name, name]), values.category)}${selectField("unit", "Đơn vị tính", ["Chai", "Hộp", "Thùng"].map((name) => [name, name]), values.unit)}${inputField("retail", "Giá bán lẻ (VND)", "number", values.retail, "required min=0 step=1")}${inputField("wholesale", "Giá bán sỉ (VND)", "number", values.wholesale, "required min=0 step=1")}${inputField("min", "Định mức tồn tối thiểu", "number", values.min, "required min=0 step=1")}${selectField("supplier", "Nhà cung cấp", [["", "Chưa chỉ định"], ...state.suppliers.map((supplier) => [supplier.id, supplier.name])], values.supplier)}${inputField("origin", "Xuất xứ", "text", values.origin)}${selectField("volume", "Dung tích / quy cách", [["", "Chọn quy cách"], ...packagingOptions.map((name) => [name, name])], values.volume)}${inputField("abv", "Nồng độ", "text", values.abv)}${inputField("conversion", "Hệ số quy đổi (số chai / đơn vị tính)", "number", values.conversion ?? "", "min=0 step=any")}</div>${field("description", "Mô tả", `<textarea class="textarea" id="form-description" name="description" rows="3" maxlength="1000">${escapeHtml(values.description || "")}</textarea>`)}`, (data) => {
     const code = data.get("sku").trim().toUpperCase();
     if (!product && state.products.some((item) => item.sku === code)) return formError("SKU đã tồn tại.");
     if (!data.get("name").trim()) return formError("Nhập tên sản phẩm.");
     for (const key of ["retail", "wholesale", "min"]) if (!Number.isSafeInteger(Number(data.get(key))) || Number(data.get(key)) < 0) return formError("Giá bán và định mức phải là số nguyên không âm.");
-    const fields = Object.fromEntries(["name", "category", "unit", "origin", "volume", "abv", "supplier"].map((key) => [key, data.get(key).trim()]));
-    const prices = { retail: Number(data.get("retail")), wholesale: Number(data.get("wholesale")), min: Number(data.get("min")) };
+    if (!packagingOptions.includes(data.get("volume"))) return formError("Chọn quy cách trong danh mục.");
+    const conversionText = data.get("conversion").trim();
+    const conversion = conversionText ? Number(conversionText) : null;
+    if (conversionText && !(Number.isFinite(conversion) && conversion > 0)) return formError("Hệ số quy đổi phải là số lớn hơn 0.");
+    const fields = Object.fromEntries(["name", "category", "unit", "origin", "volume", "abv", "supplier", "description"].map((key) => [key, data.get(key).trim()]));
+    const prices = { retail: Number(data.get("retail")), wholesale: Number(data.get("wholesale")), min: Number(data.get("min")), conversion };
     if (product) Object.assign(product, fields, prices);
     else state.products.push({ sku: code, ...fields, ...prices, physical: 0, held: 0, damaged: 0, status: "product_active" });
     addAudit(product ? "Cập nhật sản phẩm" : "Thêm sản phẩm", code, fields.name);
@@ -549,7 +554,6 @@ async function handleManagementActionAsync(action, data) {
     case "view-attachment": return openAttachment(data.id);
     case "reset-user-password": return showResetPasswordForm(data.id);
     case "unlock-account": return unlockLoginAccount(data.id);
-    case "change-password": return showChangePasswordForm();
   }
 }
 

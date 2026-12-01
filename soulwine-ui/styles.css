@@ -1022,6 +1022,8 @@ kbd {
 button.picker-row:hover, a.picker-row:hover { background: var(--ivory-50); }
 .picker-row .product-cell { flex: 1; min-width: 0; }
 .picker-row .num { font-size: 12px; }
+.picker-row .cell-main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.picker-row .cell-sub { color: var(--ink-400); font-size: 10.5px; }
 .data tbody tr[data-href]:focus-visible { outline-offset: -2px; background: var(--burgundy-50); }
 .data input.sm { min-width: 72px; }
 .chip { max-width: 100%; }
@@ -3179,6 +3181,14 @@ button.check-item:hover {
 .matrix-wrap {
   overflow-x: auto;
 }
+
+.plain-fieldset { padding: 0; border: 0; margin: 0; min-width: 0; }
+.address-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin-top: 8px; }
+@media (max-width: 760px) { .address-row { grid-template-columns: minmax(0, 1fr); } }
+
+.permission-matrix { min-width: 860px; }
+.permission-matrix input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--burgundy-700); }
+.permission-matrix input:disabled { opacity: .6; }
 
 table.matrix {
   width: 100%;

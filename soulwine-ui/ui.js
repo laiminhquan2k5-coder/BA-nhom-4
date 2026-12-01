@@ -10,6 +10,10 @@
   customerSearch: "",
   productFilter: "all",
   productSearch: "",
+  productCategory: "",
+  productOrigin: "",
+  userFilter: "all",
+  userSearch: "",
   approvalFilter: "pending",
   selectedApproval: "AP-001",
   contractTab: "overview",
@@ -569,14 +573,14 @@ function viewOrderDetail(code) {
     breadcrumb: `<a href="#/orders">Đơn hàng</a> ${icon("chevron-right")} <span>${escapeHtml(order.code)}</span>`,
     title: order.code,
     status: statusChip(order.status),
-    subtitle: `${customerName(order.customerId)} · ${order.type} · ${order.channel}`,
+    subtitle: `${customerName(order.customerId)} · ${order.type} · ${order.channel}${order.address ? ` · Giao đến: ${escapeHtml(order.address)}` : ""}`,
     actions: `<a class="btn btn-ghost" href="#/orders">${icon("arrow-left")} Quay lại</a>
       <button class="btn btn-secondary" data-action="print-order" data-code="${escapeHtml(order.code)}">${icon("printer")} In đơn</button>
-      ${canChangeOrder(order) && ACTION_ROLES["edit-order"].includes(state.role) ? `<button class="btn btn-secondary" data-action="edit-order" data-code="${escapeHtml(order.code)}">${icon("edit")} Sửa đơn</button><button class="btn btn-secondary" data-action="cancel-order" data-code="${escapeHtml(order.code)}">Hủy đơn</button>` : ""}
+      ${canChangeOrder(order) && actionRoles("edit-order").includes(state.role) ? `<button class="btn btn-secondary" data-action="edit-order" data-code="${escapeHtml(order.code)}">${icon("edit")} Sửa đơn</button><button class="btn btn-secondary" data-action="cancel-order" data-code="${escapeHtml(order.code)}">Hủy đơn</button>` : ""}
       <button class="btn btn-secondary" data-action="open-payment" data-record="${escapeHtml(order.code)}" ${remaining <= 0 || order.status === "cancelled" ? "disabled" : ""}>${icon("card")} Ghi nhận thanh toán</button>
-      ${ACTION_ROLES["request-issue"].includes(state.role) ? `<button class="btn btn-primary" data-action="request-issue" data-code="${escapeHtml(order.code)}" ${plan.error || hasRequest ? "disabled" : ""} title="${escapeHtml(plan.error || "")}">${icon("package")} Yêu cầu xuất kho</button>` : ""}
-      ${hasRequest && ACTION_ROLES["cancel-issue-request"].includes(state.role) ? `<button class="btn btn-secondary" data-action="cancel-issue-request" data-code="${escapeHtml(order.code)}">Hủy yêu cầu xuất</button>` : ""}
-      ${ACTION_ROLES["issue-order"].includes(state.role) ? `<button class="btn btn-primary" data-action="issue-order" data-code="${escapeHtml(order.code)}" ${blockedReason ? "disabled" : ""} title="${escapeHtml(blockedReason)}">${icon("package")} Xác nhận xuất kho</button>` : ""}`
+      ${actionRoles("request-issue").includes(state.role) ? `<button class="btn btn-primary" data-action="request-issue" data-code="${escapeHtml(order.code)}" ${plan.error || hasRequest ? "disabled" : ""} title="${escapeHtml(plan.error || "")}">${icon("package")} Yêu cầu xuất kho</button>` : ""}
+      ${hasRequest && actionRoles("cancel-issue-request").includes(state.role) ? `<button class="btn btn-secondary" data-action="cancel-issue-request" data-code="${escapeHtml(order.code)}">Hủy yêu cầu xuất</button>` : ""}
+      ${actionRoles("issue-order").includes(state.role) ? `<button class="btn btn-primary" data-action="issue-order" data-code="${escapeHtml(order.code)}" ${blockedReason ? "disabled" : ""} title="${escapeHtml(blockedReason)}">${icon("package")} Xác nhận xuất kho</button>` : ""}`
   })}
    ${lock ? `<div class="banner locked mb-16">${icon("lock")}<div><strong>Có hàng đang thuộc kỳ kiểm kê ${escapeHtml(lock.code)}.</strong> Không xác nhận xuất các SKU đang khóa cho tới khi kỳ được đóng.</div><a class="banner-link" href="${hrefFor("stocktakes", lock.code)}">Mở kỳ kiểm kê</a></div>` : ""}
    ${order.status === "cancelled" ? `<div class="banner warning mb-16"><strong>Đơn đã hủy.</strong> ${escapeHtml(order.cancelReason || "")}</div>` : !eligible ? `<div class="banner warning mb-16">${icon("alert")}<div><strong>Chưa đủ điều kiện giữ hàng.</strong> ${escapeHtml(orderEligibilityReason(order))}.</div><a class="banner-link" href="#/payments">Ghi nhận thanh toán</a></div>` : ""}

@@ -377,10 +377,10 @@ function recalculateNotifications() {
 function allowedNotifications() { return state.notifications.filter((item) => (!item.roles || item.roles.includes(state.role)) && routeAllowed(item.route.split("/")[0])); }
 
 function clearActiveFilters() {
-  ["orderFilter", "quoteFilter", "contractFilter", "paymentFilter", "customerFilter", "productFilter", "docFilter", "movementType"].forEach((key) => state.ui[key] = "all");
-  ["orderSearch", "quoteSearch", "contractSearch", "customerSearch", "productSearch", "availabilitySearch", "auditSearch", "movementSearch"].forEach((key) => state.ui[key] = "");
+  ["orderFilter", "quoteFilter", "contractFilter", "paymentFilter", "customerFilter", "productFilter", "userFilter", "docFilter", "movementType"].forEach((key) => state.ui[key] = "all");
+  ["orderSearch", "quoteSearch", "contractSearch", "customerSearch", "productSearch", "userSearch", "availabilitySearch", "auditSearch", "movementSearch"].forEach((key) => state.ui[key] = "");
   state.ui.docSearch = "";
-  ["orderDateFrom", "orderDateTo"].forEach((key) => state.ui[key] = "");
+  ["orderDateFrom", "orderDateTo", "productCategory", "productOrigin"].forEach((key) => state.ui[key] = "");
   state.ui.auditFilter = {};
   state.ui.tableViews = {}; render(true);
 }
@@ -416,16 +416,16 @@ function tableEmptyState() {
   const map = {
     orders: ["Đơn hàng", "new-order", "Tạo đơn hàng", "order"], quotes: ["Báo giá", "new-quote", "Tạo báo giá", "quote"],
     contracts: ["Hợp đồng", "new-contract", "Tạo hợp đồng", "contract"], customers: ["Khách hàng", "new-customer", "Thêm khách hàng", "customer"],
-    products: ["Sản phẩm", "new-product", "Thêm sản phẩm", "product"], suppliers: ["Nhà cung cấp", "new-supplier", "Thêm nhà cung cấp"],
+    products: ["Sản phẩm", "new-product", "Thêm sản phẩm", "product"], accounts: ["Nhân sự", "new-user", "Thêm nhân sự", "user"], suppliers: ["Nhà cung cấp", "new-supplier", "Thêm nhà cung cấp"],
     "purchase-requests": ["Yêu cầu mua hàng", "new-purchase-request", "Lập yêu cầu mua"], "purchase-orders": ["Đơn đặt hàng", "create-po", "Lập đơn đặt hàng"],
     receipts: ["Phiếu tiếp nhận", "create-receipt", "Tạo phiếu tiếp nhận"], stocktakes: ["Kỳ kiểm kê", "new-stocktake", "Tạo kỳ kiểm kê"],
     returns: ["Yêu cầu đổi trả", "new-return", "Tiếp nhận đổi trả"]
   };
   const config = map[state.route];
   const prefix = config?.[3];
-  const filtered = prefix && ((state.ui[`${prefix}Search`] || "").trim() || (state.ui[`${prefix}Filter`] && state.ui[`${prefix}Filter`] !== "all"));
+  const filtered = prefix && ((state.ui[`${prefix}Search`] || "").trim() || (state.ui[`${prefix}Filter`] && state.ui[`${prefix}Filter`] !== "all") || (prefix === "product" && (state.ui.productCategory || state.ui.productOrigin)));
   if (filtered) return emptyState("search", "Không tìm thấy kết quả phù hợp", "Thử từ khóa khác hoặc xóa bộ lọc để xem toàn bộ danh sách.", '<button class="btn btn-secondary btn-sm" data-action="clear-filters">Xóa bộ lọc</button>');
-  const canCreate = config && (!ACTION_ROLES[config[1]] || ACTION_ROLES[config[1]].includes(state.role));
+  const canCreate = config && (!actionRoles(config[1]) || actionRoles(config[1]).includes(state.role));
   return emptyState(config ? "file" : "chart", config ? `Chưa có ${config[0].toLowerCase()}` : "Chưa có dữ liệu để tổng hợp", config ? "Tạo bản ghi đầu tiên để bắt đầu quản lý và theo dõi tại đây." : "Kết quả sẽ xuất hiện khi có giao dịch đáp ứng điều kiện báo cáo.", canCreate ? `<button class="btn btn-primary btn-sm" data-action="${config[1]}">${icon("plus")}${config[2]}</button>` : "");
 }
 

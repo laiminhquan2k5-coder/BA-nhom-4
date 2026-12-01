@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 function fixture() {
   const context = vm.createContext({ crypto, TextEncoder, structuredClone, document: { addEventListener() {} } });
-  for (const file of ["data.js", "auth.js"]) vm.runInContext(readFileSync(join(__dirname, file), "utf8"), context, { filename: file });
+  for (const file of ["data.js", "workflows.js", "auth.js"]) vm.runInContext(readFileSync(join(__dirname, file), "utf8"), context, { filename: file });
   vm.runInContext(`
     const PROFILE_KEY = "profile";
     const workspaceStatus = { error: "", conflict: false };
@@ -14,7 +14,7 @@ function fixture() {
     sessionStorage.removeItem = (key) => sessionStorage.delete(key);
     const serverSync = { sessionLogin: null, loggedOut: false };
     function serverSyncLogout() { serverSync.loggedOut = true; }
-    function persistWorkspace() {}
+    function persistWorkspace() { return true; }
   `, context);
   return (code) => vm.runInContext(code, context);
 }
@@ -26,6 +26,36 @@ test("fresh demo seeds one identity and distinct credential for each role", asyn
   assert.equal(run('state.users.find(user => user.id === "U-THUKHO").roleIds.join()'), "warehouse_manager");
   assert.equal(run('credentialByEmail("thukho@soulwine.vn").mustChange'), true);
   assert.equal(await run('hashPassword(INITIAL_ACCOUNTS["U-THUKHO"].password, credentialByUserId("U-THUKHO").salt).then(hash => hash === credentialByUserId("U-THUKHO").hash)'), true);
+});
+
+test("forgot password resets only after OTP verification and does not sign in", async () => {
+  const run = fixture();
+  await run("ensureSeedCredentials()");
+  run(`
+    renderLoginScreen = () => {};
+    const email = INITIAL_ACCOUNTS["U-001"].email;
+    const nextPassword = "NewPassword2026!";
+    const reset = (confirm = nextPassword) => submitResetPassword({
+      password: { value: nextPassword }, confirm: { value: confirm }
+    });
+    startForgotPassword({ email: { value: email } });
+  `);
+  const savedHash = run('credentialByEmail(email).hash');
+  await run('reset()');
+  assert.equal(run('credentialByEmail(email).hash'), savedHash);
+  run('startForgotPassword({ email: { value: email } }); verifyOtp({ code: { value: loginFlow.otp.code } });');
+  assert.equal(run('loginFlow.mode'), 'forgot-reset');
+  await run('reset("Mismatch2026!")');
+  assert.equal(run('credentialByEmail(email).hash'), savedHash);
+  await run('reset()');
+  assert.notEqual(run('credentialByEmail(email).hash'), savedHash);
+  assert.equal(await run('hashPassword(nextPassword, credentialByEmail(email).salt).then(hash => hash === credentialByEmail(email).hash)'), true);
+  assert.equal(run('credentialByEmail(email).mustChange'), false);
+  assert.equal(run('credentialByEmail(email).failedAttempts'), 0);
+  assert.equal(run('loginFlow.otp'), null);
+  assert.equal(run('loginFlow.mode'), 'login');
+  assert.ok(run('loginFlow.notice'));
+  assert.ok(!run('state.loggedIn'));
 });
 
 test("legacy demo migrates once without resetting changed password or old business data", async () => {

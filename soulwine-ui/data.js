@@ -7,6 +7,8 @@ const ROLES = {
   warehouse_staff: { label: "Nhân viên kho", name: "Phạm Kim Ngân", initials: "KN", dept: "Kho" }
 };
 const ALL_ROLES = Object.keys(ROLES);
+const DEPARTMENTS = [...new Set(Object.values(ROLES).map((role) => role.dept))];
+const PACKAGING_OPTIONS = ["187 ml", "375 ml", "500 ml", "700 ml", "750 ml", "1 L", "1,5 L", "2 chai / hộp", "3 chai / hộp", "6 chai / thùng", "12 chai / thùng"];
 const NAV_GROUPS = [
   { label: "Không gian làm việc", items: [{ route: "dashboard", label: "Tổng quan", icon: "dashboard", roles: ALL_ROLES, match: ["dashboard"] }] },
   { label: "Danh mục", items: [
@@ -65,7 +67,7 @@ const STATUS_META = {
   released: { label: "Đã nhả giữ", tone: "neutral" }, receiving: { label: "Đang tiếp nhận", tone: "warning" },
   pending_confirm: { label: "Chờ xác nhận", tone: "warning" }, inspecting: { label: "Đang kiểm tra", tone: "warning" },
   product_active: { label: "Đang kinh doanh", tone: "success" }, product_inactive: { label: "Ngừng kinh doanh", tone: "neutral" },
-  user_active: { label: "Đang hoạt động", tone: "success" }, user_locked: { label: "Đã khóa", tone: "danger" },
+  user_active: { label: "Đang hoạt động", tone: "success" }, user_locked: { label: "Ngừng hoạt động", tone: "danger" },
   delivery_pending: { label: "Chờ giao", tone: "neutral" }, delivery_partial: { label: "Giao một phần", tone: "warning" }, return_received: { label: "Đã nhận · Chờ nhập", tone: "warning" }, low: { label: "Dưới định mức", tone: "warning" },
   out: { label: "Cạn hàng", tone: "danger" }, return_finance_pending: { label: "Chờ xử lý tài chính", tone: "warning" }
 };
@@ -190,7 +192,7 @@ function canLiquidateContract(contract) {
 }
 function arRecords() {
   const list = state.contracts.filter((contract) => contract.value > 0 && ["signed", "active", "liquidated"].includes(contract.status)).map((contract) => ({ id: contract.code, kind: "Hợp đồng", customerId: contract.customerId, total: contract.value, paid: contract.paid, remaining: Math.max(0, contract.value - contract.paid), due: contract.due, status: contract.paid >= contract.value ? "paid" : contract.paid > 0 ? "partial" : "unpaid", owner: contract.owner }));
-  state.orders.filter((order) => order.type === "Bán lẻ" && order.total > order.paid && order.status !== "cancelled").forEach((order) => list.push({ id: order.code, kind: "Đơn bán lẻ", customerId: order.customerId, total: order.total, paid: order.paid, remaining: order.total - order.paid, due: order.created, status: "unpaid", owner: order.owner }));
+  state.orders.filter((order) => order.type === "Bán lẻ" && order.total > order.paid && order.status !== "cancelled").forEach((order) => list.push({ id: order.code, kind: "Đơn bán lẻ", customerId: order.customerId, total: order.total, paid: order.paid, remaining: order.total - order.paid, due: order.created, status: order.paid > 0 ? "partial" : "unpaid", owner: order.owner }));
   const today = new Date().toLocaleDateString("en-GB", { timeZone: "Asia/Ho_Chi_Minh" }).split("/").reverse().join("-");
   list.forEach((record) => { if (record.remaining > 0 && record.kind === "Hợp đồng" && record.due?.split("/").reverse().join("-") < today) record.status = "overdue"; });
   return list;

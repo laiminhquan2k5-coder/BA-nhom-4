@@ -150,12 +150,11 @@ function renderLoginScreen() {
     card = `<form class="login-card" id="login-form" novalidate>
       <span class="eyebrow">ĐĂNG NHẬP</span>
       <h2>Chào mừng trở lại</h2>
-      <p class="muted">Tài khoản dùng chung giữa các bộ phận khi máy chủ dữ liệu đã kết nối; chưa kết nối thì dữ liệu nằm trong trình duyệt này.</p>
       ${feedback}
       <div class="field"><label for="login-email">Email</label><input class="input" id="login-email" name="email" type="email" autocomplete="username" value="${escapeHtml(loginFlow.email)}" required></div>
       <div class="field"><label for="login-password">Mật khẩu</label><div class="input-affix"><input class="input" id="login-password" name="password" type="password" autocomplete="current-password" required><button type="button" class="password-toggle" data-toggle-password="login-password" aria-label="Hiện hoặc ẩn mật khẩu">${icon("eye")}</button></div></div>
       <button class="btn btn-primary btn-block mt-16" type="submit">${icon("logout")} Đăng nhập</button>
-      <div class="login-row"><button class="link-btn" type="button" data-auth-mode="forgot">Quên mật khẩu demo?</button></div>
+      <div class="login-row"><button class="link-btn" type="button" data-auth-mode="forgot">Quên mật khẩu?</button></div>
     </form>`;
   } else if (loginFlow.mode === "must-change") {
     card = `<form class="login-card" id="must-change-form" novalidate>
@@ -187,7 +186,7 @@ function renderLoginScreen() {
       <p class="muted">Chỉ đặt lại mật khẩu demo lưu trong trình duyệt này. Mã xác nhận có hiệu lực ${OTP_MINUTES} phút, hiển thị tại đây và không được gửi qua email.</p>
       ${feedback}
       <div class="field"><label for="forgot-email">Email đăng ký</label><input class="input" id="forgot-email" name="email" type="email" autocomplete="username" value="${escapeHtml(loginFlow.email)}" required></div>
-      <button class="btn btn-primary btn-block mt-16" type="submit">${icon("arrow-right")} Tạo mã demo</button>
+      <button class="btn btn-primary btn-block mt-16" type="submit">${icon("arrow-right")} Tạo mã OTP</button>
       <div class="login-row"><button class="link-btn" type="button" data-auth-mode="login">Quay lại đăng nhập</button></div>
     </form>`;
   } else if (loginFlow.mode === "forgot-otp") {
@@ -379,22 +378,6 @@ async function submitResetPassword(form) {
   authNotice("Đã khôi phục quyền truy cập. Đăng nhập bằng mật khẩu mới.");
 }
 
-function showChangePasswordForm() {
-  const credential = credentialByUserId(state.activeUserId);
-  if (!credential) return toast("Hồ sơ chưa có thông tin đăng nhập.", "warning");
-  showForm("Đổi mật khẩu", `<div class="form-grid">${inputField("current", "Mật khẩu hiện tại", "password", "", "required autocomplete=current-password")}${inputField("password", "Mật khẩu mới", "password", "", "required minlength=8 maxlength=64 autocomplete=new-password")}${inputField("confirm", "Nhập lại mật khẩu mới", "password", "", "required autocomplete=new-password")}</div><p class="hint mt-12">Từ 8 đến 64 ký tự, gồm chữ cái và chữ số, không chứa khoảng trắng. Mật khẩu được băm trước khi lưu trên thiết bị.</p>`, async (data) => {
-    if (await hashPassword(data.get("current"), credential.salt) !== credential.hash) return formError("Mật khẩu hiện tại chưa đúng.");
-    const policy = passwordPolicyError(data.get("password"));
-    if (policy) return formError(policy);
-    if (data.get("password") !== data.get("confirm")) return formError("Mật khẩu nhập lại chưa khớp.");
-    if (await hashPassword(data.get("password"), credential.salt) === credential.hash) return formError("Mật khẩu mới phải khác mật khẩu hiện tại.");
-    await applyNewPassword(credential, data.get("password"), "Đổi mật khẩu");
-    serverSyncChangePasswordRemote(data.get("current"), data.get("password"));
-    closeDialog();
-    toast("Đã đổi mật khẩu. Lần đăng nhập sau dùng mật khẩu mới.");
-  }, { submitLabel: "Đổi mật khẩu" });
-}
-
 function showResetPasswordForm(userId) {
   const user = state.users.find((item) => item.id === userId);
   if (!user) return;
@@ -460,10 +443,10 @@ document.addEventListener("click", (event) => {
       loginFlow.notice = "Đã tạo mã mới. Mã trước đó không còn hiệu lực.";
       return renderLoginScreen();
     }
-    loginFlow.otp = null;
-    loginFlow.mode = next === "forgot" ? "forgot" : "login";
-    loginFlow.error = "";
-    loginFlow.notice = "";
+    const email = mode.closest("#login-form")?.elements.email.value.trim();
+    if (email !== undefined) loginFlow.email = email;
+    resetLoginFlow();
+    if (next === "forgot") loginFlow.mode = next;
     return renderLoginScreen();
   }
   const role = target.closest("[data-login-role]");
